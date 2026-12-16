@@ -62,6 +62,8 @@ export interface LoginRequest {
   status: AccessRequestStatus;
   decidedAt?: number;
   sessionId?: string;
+  /** Customer session length chosen when approving. */
+  durationMs?: number;
 }
 
 export interface Session {
@@ -135,6 +137,20 @@ export interface DB {
 }
 
 export const CUSTOMER_SESSION_MS = 2 * 3_600_000;
+const H = 3_600_000;
+/** Session lengths the Super Admin can pick when approving a customer. */
+export const SESSION_LENGTHS = [
+  { ms: 2 * H, label: "2 h" },
+  { ms: 4 * H, label: "4 h" },
+  { ms: 8 * H, label: "8 h" },
+  { ms: 24 * H, label: "1 day" },
+];
+/** Extra time the Super Admin can add to someone who is online. */
+export const EXTENSIONS = [
+  { ms: 30 * 60_000, label: "+30 min" },
+  { ms: H, label: "+1 h" },
+  { ms: 2 * H, label: "+2 h" },
+];
 export const REQUEST_WAIT_MS = 2 * 60_000;
 const AUTO_APPROVE_AFTER_MS = 5000;
 
@@ -329,7 +345,8 @@ export function housekeep(): void {
   });
 }
 
-function approveInto(d: DB, r: LoginRequest, now: number) {
+function approveInto(d: DB, r: LoginRequest, now: number, durationMs = CUSTOMER_SESSION_MS) {
+  r.durationMs = durationMs;
   const session: Session = {
     id: uid(),
     kind: r.kind,
@@ -338,7 +355,7 @@ function approveInto(d: DB, r: LoginRequest, now: number) {
     memberId: r.memberId,
     customerType: r.customerType,
     startedAt: now,
-    expiresAt: r.kind === "customer" ? now + CUSTOMER_SESSION_MS : null,
+    expiresAt: r.kind === "customer" ? now + durationMs : null,
   };
   d.sessions.unshift(session);
   r.status = "approved";
@@ -352,11 +369,20 @@ function approveInto(d: DB, r: LoginRequest, now: number) {
 
 /* ---------- actions used by the Super Admin ---------- */
 
-export function approveRequest(id: string): void {
+export function approveRequest(id: string, durationMs = CUSTOMER_SESSION_MS): void {
   writeDB((d) => {
     const r = d.requests.find((x) => x.id === id);
     if (!r || r.status !== "pending") return false;
-    approveInto(d, r, Date.now());
+    approveInto(d, r, Date.now(), durationMs);
+  });
+}
+
+/** Give an online customer more time. */
+export function extendSession(id: string, ms: number): void {
+  writeDB((d) => {
+    const s = d.sessions.find((x) => x.id === id);
+    if (!s || s.endedAt || s.expiresAt === null) return false;
+    s.expiresAt = Math.max(Date.now(), s.expiresAt) + ms;
   });
 }
 
@@ -416,6 +442,8 @@ export function returnedFor(db: DB, saleId: string): Record<string, number> {
   return out;
 }
 
+const tm = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
+export const fmtTime = (t: number) => tm.format(t);
 const dt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const d0 = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
 export const fmtDateTime = (t: number) => dt.format(t);

@@ -1,10 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import { Check, X } from "lucide-react";
 import {
   approveRequest,
+  CUSTOMER_SESSION_MS,
+  SESSION_LENGTHS,
   fmtAgo,
   fmtDateTime,
+  fmtLeft,
   REQUEST_WAIT_MS,
   rejectRequest,
   TYPE_LABEL,
@@ -52,6 +56,9 @@ export function ApprovalsPage() {
                   <span className="block text-sm font-bold">{r.name}</span>
                   <span className="block text-xs font-semibold text-slate">
                     {who(r)} · {fmtDateTime(r.decidedAt ?? r.createdAt)}
+                    {r.status === "approved" && r.kind === "customer" && r.durationMs
+                      ? ` · ${SESSION_LENGTHS.find((l) => l.ms === r.durationMs)?.label ?? fmtLeft(r.durationMs)}`
+                      : ""}
                   </span>
                 </span>
                 {r.status === "approved" ? (
@@ -76,6 +83,8 @@ function who(r: LoginRequest) {
 }
 
 function RequestCard({ r, now }: { r: LoginRequest; now: number }) {
+  const [length, setLength] = useState(CUSTOMER_SESSION_MS);
+  const lengthLabel = SESSION_LENGTHS.find((l) => l.ms === length)?.label ?? "2 h";
   const left = Math.max(0, r.createdAt + REQUEST_WAIT_MS - now);
   const pct = (left / REQUEST_WAIT_MS) * 100;
   return (
@@ -100,15 +109,38 @@ function RequestCard({ r, now }: { r: LoginRequest; now: number }) {
         <p className="mt-3 text-sm font-semibold text-slate">
           Asked {fmtAgo(r.createdAt, now)} · cancels in {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, "0")}
         </p>
-        <div className="mt-4 grid grid-cols-[1fr_auto] gap-2">
+        {r.kind === "customer" ? (
+          <div className="mt-4">
+            <p className="text-xs font-bold uppercase tracking-[0.12em] text-slate">Let them browse for</p>
+            <div className="mt-2 grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Session length">
+              {SESSION_LENGTHS.map((l) => (
+                <button
+                  key={l.ms}
+                  type="button"
+                  role="radio"
+                  aria-checked={length === l.ms}
+                  onClick={() => setLength(l.ms)}
+                  className={`h-10 rounded-xl border text-sm font-bold transition-colors ${
+                    length === l.ms ? "border-ink bg-ink text-paper" : "border-line bg-white text-ink hover:border-slate/50"
+                  }`}
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <p className="mt-4 rounded-xl bg-paper px-3 py-2 text-xs font-semibold text-slate">Team sign-ins stay on until they log out or you log them out.</p>
+        )}
+        <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
           <Button
             size="lg"
             onClick={() => {
-              approveRequest(r.id);
-              toast(`${r.name} approved`);
+              approveRequest(r.id, length);
+              toast(r.kind === "customer" ? `${r.name} approved for ${lengthLabel}` : `${r.name} approved`);
             }}
           >
-            <Check className="size-5" aria-hidden /> Approve
+            <Check className="size-5" aria-hidden /> {r.kind === "customer" ? `Approve for ${lengthLabel}` : "Approve"}
           </Button>
           <Button
             size="lg"

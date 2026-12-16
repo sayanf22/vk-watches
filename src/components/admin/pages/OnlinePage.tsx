@@ -1,9 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { LogOut } from "lucide-react";
+import { Clock, LogOut } from "lucide-react";
 import { useAdminSession } from "@/lib/admin/auth";
-import { endSession, endSessions, fmtAgo, fmtLeft, isLive, ROLE_LABEL, TYPE_LABEL, useDB, type Session } from "@/lib/admin/db";
+import {
+  endSession,
+  endSessions,
+  extendSession,
+  EXTENSIONS,
+  fmtAgo,
+  fmtLeft,
+  fmtTime,
+  isLive,
+  ROLE_LABEL,
+  TYPE_LABEL,
+  useDB,
+  type Session,
+} from "@/lib/admin/db";
 import { formatPhone } from "@/lib/settings";
 import { Badge, Button, Card, ConfirmButton, Empty, PageHeader, Segments, toast, useNow } from "../ui";
 
@@ -22,7 +35,7 @@ export function OnlinePage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Who's online"
-        description="Everyone signed in right now. Log out ends their session straight away."
+        description="Everyone signed in right now. Add time to a customer's session, or log anyone out straight away."
         actions={
           tab === "customers" && customers.length > 0 ? (
             <ConfirmButton
@@ -79,21 +92,44 @@ function Row({ s, now, isMe }: { s: Session; now: number; isMe: boolean }) {
         </span>
         <span className="mt-0.5 block text-sm font-semibold text-slate">
           {s.mobile ? `${formatPhone(s.mobile)} · ` : ""}Signed in {fmtAgo(s.startedAt, now)}
-          {s.expiresAt ? ` · ${fmtLeft(s.expiresAt - now)} left` : " · no expiry"}
         </span>
+        {s.expiresAt ? (
+          <span className={`mt-1 inline-flex items-center gap-1.5 text-sm font-bold ${s.expiresAt - now < 10 * 60_000 ? "text-[#b3261e]" : "text-ink"}`}>
+            <Clock className="size-4" aria-hidden /> {fmtLeft(s.expiresAt - now)} left · ends {fmtTime(s.expiresAt)}
+          </span>
+        ) : (
+          <span className="mt-1 block text-sm font-semibold text-slate">No expiry</span>
+        )}
       </span>
-      {!isMe && (
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => {
-            endSession(s.id);
-            toast(`${s.name} logged out`);
-          }}
-        >
-          <LogOut className="size-4" aria-hidden /> Log out
-        </Button>
-      )}
+      <span className="flex flex-wrap items-center gap-1.5">
+        {s.expiresAt !== null &&
+          EXTENSIONS.map((x) => (
+            <Button
+              key={x.ms}
+              variant="secondary"
+              size="sm"
+              aria-label={`Give ${s.name} ${x.label.replace("+", "")} more`}
+              onClick={() => {
+                extendSession(s.id, x.ms);
+                toast(`${s.name}: ${x.label.replace("+", "")} added`);
+              }}
+            >
+              {x.label}
+            </Button>
+          ))}
+        {!isMe && (
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={() => {
+              endSession(s.id);
+              toast(`${s.name} logged out`);
+            }}
+          >
+            <LogOut className="size-4" aria-hidden /> Log out
+          </Button>
+        )}
+      </span>
     </li>
   );
 }
