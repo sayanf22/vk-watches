@@ -101,6 +101,21 @@ export async function cancelAccessRequest(): Promise<void> {
   });
 }
 
+export function customerSessionId(): string | null {
+  return sessionStorage.getItem(SESSION_KEY);
+}
+
+/* Where to go after approval (a product link opened before signing in). */
+const NEXT_KEY = "vk.next";
+export function rememberNext(path: string): void {
+  if (path.startsWith("/catalogue")) sessionStorage.setItem(NEXT_KEY, path);
+}
+export function takeNext(): string {
+  const n = sessionStorage.getItem(NEXT_KEY);
+  sessionStorage.removeItem(NEXT_KEY);
+  return n && n.startsWith("/catalogue") ? n : "/catalogue";
+}
+
 function currentSession() {
   const id = sessionStorage.getItem(SESSION_KEY);
   if (!id) return null;

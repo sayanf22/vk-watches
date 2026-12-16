@@ -55,6 +55,8 @@ export interface CatalogueProduct {
   photos: ProductPhoto[];
   specs: ProductSpec[];
   addedAt: number;
+  /** Only in the admin preview: all three prices. Never sent to customers. */
+  allPrices?: Record<CustomerType, number>;
 }
 
 export interface Catalogue {

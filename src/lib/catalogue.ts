@@ -18,9 +18,10 @@ export async function getCatalogue(): Promise<Catalogue> {
   return buildCatalogue();
 }
 
-export function buildCatalogue(): Catalogue {
+/** preview = an admin looking at the catalogue: shows all three prices. */
+export function buildCatalogue(preview = false): Catalogue {
   const db = readDB();
-  const view = mockPriceView();
+  const view = preview ? "regular" : mockPriceView();
   const now = Date.now();
   const products: CatalogueProduct[] = db.products
     .filter((p) => !p.hidden)
@@ -37,6 +38,7 @@ export function buildCatalogue(): Catalogue {
         isNew: now - p.createdAt <= NEW_FOR_DAYS * 86_400_000,
         addedAt: p.createdAt,
         specs: p.specs.filter((s) => s.value.trim()),
+        allPrices: preview ? { ...p.prices } : undefined,
         photos: (p.photos.length ? p.photos : ["/brand/vk-dark.png"]).map((src, i) => ({
           src,
           alt: `${brand} ${p.name}, photo ${i + 1}`,

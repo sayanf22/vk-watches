@@ -22,12 +22,12 @@ export function SessionTimer({ expiresAt, onExpire }: { expiresAt: number; onExp
   }, [left, onExpire]);
 
   const mins = Math.ceil(left / 60_000);
-  const text = mins >= 60 ? `${Math.floor(mins / 60)} h ${String(mins % 60).padStart(2, "0")} m` : `${mins} min`;
+  const text = mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m` : `${mins} min`;
   const low = mins <= 10;
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold sm:text-sm ${
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-xs font-bold sm:text-sm ${
         low ? "bg-sky text-ink" : "bg-ink-3 text-mist"
       }`}
       title="Your session ends automatically"

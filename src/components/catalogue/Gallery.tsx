@@ -7,7 +7,7 @@ import { ProductPhoto } from "./ProductPhoto";
 
 const EASE = "cubic-bezier(.2,.7,.2,1)";
 
-/** Product photo gallery: arrows, swipe, thumbnails. Animated with transform/opacity only. */
+/** Product photo gallery: arrows, swipe, thumbnails. Photos fill a square frame. */
 export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
   const [index, setIndex] = useState(0);
   const [prev, setPrev] = useState<number | null>(null);
@@ -50,7 +50,7 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       <div
-        className="relative overflow-hidden rounded-[1.5rem] bg-[#eceef1]"
+        className="relative aspect-square w-full overflow-hidden rounded-[1.5rem] bg-ink-3"
         style={{ touchAction: "pan-y" }}
         onPointerDown={(e) => (startX.current = e.clientX)}
         onPointerUp={(e) => {
@@ -60,15 +60,13 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
           if (Math.abs(dx) > 40) go(index + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
         }}
       >
-        <div className="relative aspect-[4/5] w-full md:aspect-auto md:h-[min(62dvh,44rem)]">
-          {prev !== null && (
-            <div ref={prevRef} className="absolute inset-0">
-              <ProductPhoto photo={photos[prev]} dim={dim} className="size-full" eager />
-            </div>
-          )}
-          <div ref={curRef} key={index} className="absolute inset-0">
-            <ProductPhoto photo={photos[index]} dim={dim} className="size-full" eager />
+        {prev !== null && (
+          <div ref={prevRef} className="absolute inset-0">
+            <ProductPhoto photo={photos[prev]} dim={dim} className="size-full" eager />
           </div>
+        )}
+        <div ref={curRef} key={index} className="absolute inset-0">
+          <ProductPhoto photo={photos[index]} dim={dim} className="size-full" eager />
         </div>
 
         {many && (
@@ -92,8 +90,8 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
               aria-selected={i === index}
               aria-label={`Show photo ${i + 1}`}
               onClick={() => go(i, i > index ? 1 : -1)}
-              className={`size-16 overflow-hidden rounded-xl border-2 transition-colors sm:size-20 ${
-                i === index ? "border-sky" : "border-transparent opacity-70 hover:opacity-100"
+              className={`size-16 overflow-hidden rounded-xl border-2 transition-[border-color,opacity] sm:size-20 ${
+                i === index ? "border-sky" : "border-transparent opacity-60 hover:opacity-100"
               }`}
             >
               <ProductPhoto photo={ph} className="size-full" />

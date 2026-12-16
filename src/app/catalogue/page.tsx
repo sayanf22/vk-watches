@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { CatalogueApp } from "@/components/catalogue/CatalogueApp";
 
@@ -8,5 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default function CataloguePage() {
-  return <CatalogueApp />;
+  // CatalogueApp reads ?p= (shared watch links), so it renders in the browser.
+  return (
+    <Suspense fallback={<div className="min-h-dvh bg-ink" />}>
+      <CatalogueApp />
+    </Suspense>
+  );
 }

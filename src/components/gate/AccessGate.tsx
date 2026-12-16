@@ -15,7 +15,9 @@ import {
   normaliseCode,
   REQUEST_WAIT_MINUTES,
   sendAccessRequest,
+  takeNext,
 } from "@/lib/access";
+import { fmtLeft } from "@/lib/admin/db";
 import type { AccessRequest } from "@/lib/types";
 
 type Step = "code" | "details" | "waiting" | "approved" | "rejected" | "expired";
@@ -43,9 +45,11 @@ export function AccessGate() {
   const [request, setRequest] = useState<AccessRequest | null>(null);
   const notice = useSyncExternalStore(subscribeSession, readGateNotice, () => null);
 
-  // Already approved in this browser tab: go straight to the catalogue.
+  const [approvedFor, setApprovedFor] = useState<string | null>(null);
+
+  // Already approved in this browser tab: go straight to the catalogue (or the watch link they opened).
   useEffect(() => {
-    if (getCustomerSession()) router.replace("/catalogue");
+    if (getCustomerSession()) router.replace(takeNext());
   }, [router]);
 
   // Waiting: check the request until it is approved, rejected or expired.
@@ -57,8 +61,10 @@ export function AccessGate() {
       const status = await getRequestStatus(request.id);
       if (stop) return;
       if (status === "approved") {
+        const s = getCustomerSession();
+        setApprovedFor(s ? fmtLeft(s.expiresAt - Date.now()) : null);
         setStep("approved");
-        setTimeout(() => router.push("/catalogue"), 1400);
+        setTimeout(() => router.push(takeNext()), 1600);
       } else if (status === "rejected") setStep("rejected");
       else if (status === "expired") setStep("expired");
       else if (status === "cancelled") setStep("code");
@@ -229,7 +235,7 @@ export function AccessGate() {
 
         {step === "approved" && (
           <Result tone="ok" icon={<Check className="size-7" aria-hidden />} title="You're approved">
-            Opening the catalogue…
+            {approvedFor ? `You can browse for ${approvedFor}. Opening the catalogue…` : "Opening the catalogue…"}
           </Result>
         )}
 
