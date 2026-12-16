@@ -1,0 +1,226 @@
+"use client";
+
+import { useState } from "react";
+import { KeyRound, LogOut, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { endSessions, fmtAgo, isLive, uid, useDB, writeDB, type TeamMember } from "@/lib/admin/db";
+import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, Modal, PageHeader, Segments, Toggle, toast } from "../ui";
+
+const makePassword = () => {
+  const abc = "abcdefghjkmnpqrstuvwxyz23456789";
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => abc[b % abc.length]).join("");
+};
+
+export function TeamPage() {
+  const db = useDB();
+  const [editing, setEditing] = useState<TeamMember | "new" | null>(null);
+  const [resetFor, setResetFor] = useState<TeamMember | null>(null);
+  if (!db) return null;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Team logins"
+        description="Logins for staff and accounts. Staff manage products and stock; accounts record sales and returns. Their sign-ins never expire, but each one needs your approval."
+        actions={
+          <Button onClick={() => setEditing("new")}>
+            <Plus className="size-4" aria-hidden /> Add login
+          </Button>
+        }
+      />
+      <Card>
+        {db.team.length === 0 ? (
+          <Empty title="No team logins yet" />
+        ) : (
+          <ul className="divide-y divide-line">
+            {db.team.map((m) => {
+              const online = db.sessions.some((s) => s.memberId === m.id && isLive(s));
+              return (
+                <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-paper text-base font-extrabold">
+                    {m.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-base font-bold">{m.name}</span>
+                      <Badge tone={m.role === "staff" ? "accent" : "warn"}>{m.role === "staff" ? "Staff" : "Accounts"}</Badge>
+                      {!m.active ? <Badge tone="bad">Turned off</Badge> : online ? <Badge tone="ok">Online</Badge> : null}
+                    </span>
+                    <span className="mt-0.5 block text-sm font-semibold text-slate">
+                      Login ID: {m.username} · {m.lastLoginAt ? `last in ${fmtAgo(m.lastLoginAt)}` : "never signed in"}
+                    </span>
+                  </span>
+                  <span className="flex flex-wrap gap-2">
+                    {online && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          endSessions((s) => s.memberId === m.id);
+                          toast(`${m.name} logged out`);
+                        }}
+                      >
+                        <LogOut className="size-4" aria-hidden /> Log out
+                      </Button>
+                    )}
+                    <Button size="sm" variant="secondary" onClick={() => setResetFor(m)}>
+                      <KeyRound className="size-4" aria-hidden /> New password
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => setEditing(m)}>
+                      <Pencil className="size-4" aria-hidden /> Edit
+                    </Button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+      {editing && <MemberForm member={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {resetFor && <ResetPassword member={resetFor} onClose={() => setResetFor(null)} />}
+    </div>
+  );
+}
+
+function MemberForm({ member, onClose }: { member: TeamMember | null; onClose: () => void }) {
+  const db = useDB();
+  const [name, setName] = useState(member?.name ?? "");
+  const [username, setUsername] = useState(member?.username ?? "");
+  const [role, setRole] = useState<TeamMember["role"]>(member?.role ?? "staff");
+  const [password, setPassword] = useState(() => (member ? "" : makePassword()));
+  const [active, setActive] = useState(member?.active ?? true);
+  const [tried, setTried] = useState(false);
+  if (!db) return null;
+
+  const taken = db.team.some((t) => t.id !== member?.id && t.username.toLowerCase() === username.toLowerCase());
+  const errs = {
+    name: name.trim().length < 2 ? "Enter a name." : null,
+    username: !/^[a-z0-9._-]{3,20}$/.test(username) ? "3 to 20 small letters or numbers, no spaces." : taken ? "This login ID is taken." : null,
+    password: !member && password.length < 8 ? "At least 8 characters." : null,
+  };
+  const ok = !errs.name && !errs.username && !errs.password;
+
+  const save = () => {
+    setTried(true);
+    if (!ok) return;
+    writeDB((d) => {
+      if (member) {
+        const m = d.team.find((t) => t.id === member.id)!;
+        Object.assign(m, { name: name.trim(), username, role, active });
+      } else {
+        d.team.push({ id: uid(), name: name.trim(), username, role, password, active, createdAt: Date.now(), lastLoginAt: null });
+      }
+    });
+    if (member && !active) endSessions((s) => s.memberId === member.id);
+    toast(member ? "Login updated" : `Login made. Share ID "${username}" and the password with ${name.trim()}.`);
+    onClose();
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={member ? `Edit ${member.name}` : "Add login"}
+      footer={
+        <>
+          {member && (
+            <ConfirmButton
+              variant="danger"
+              className="mr-auto"
+              onConfirm={() => {
+                endSessions((s) => s.memberId === member.id);
+                writeDB((d) => {
+                  d.team = d.team.filter((t) => t.id !== member.id);
+                });
+                toast("Login deleted");
+                onClose();
+              }}
+            >
+              <Trash2 className="size-4" aria-hidden /> Delete
+            </ConfirmButton>
+          )}
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button onClick={save}>{member ? "Save" : "Add login"}</Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-5">
+        <Field label="What can they do?">
+          <Segments
+            value={role}
+            onChange={setRole}
+            options={[
+              { value: "staff", label: "Staff · products & stock" },
+              { value: "accounts", label: "Accounts · sales & returns" },
+            ]}
+          />
+        </Field>
+        <Field label="Name" error={tried ? errs.name : null}>
+          <Input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} placeholder="e.g. Ravi" />
+        </Field>
+        <Field label="Login ID" error={tried ? errs.username : null} hint="They type this to sign in.">
+          <Input
+            value={username}
+            onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, "").slice(0, 20))}
+            placeholder="e.g. ravi"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+        </Field>
+        {!member && (
+          <Field label="Password" error={tried ? errs.password : null} hint="Share it with them in person or on WhatsApp.">
+            <div className="flex gap-2">
+              <Input value={password} onChange={(e) => setPassword(e.target.value.slice(0, 40))} spellCheck={false} />
+              <Button variant="secondary" aria-label="Make a new password" className="h-12 w-12 px-0" onClick={() => setPassword(makePassword())}>
+                <RefreshCw className="size-4" aria-hidden />
+              </Button>
+            </div>
+          </Field>
+        )}
+        {member && <Toggle checked={active} onChange={setActive} label="Login is on" hint="Turn off to block this person without deleting them." />}
+      </div>
+    </Modal>
+  );
+}
+
+function ResetPassword({ member, onClose }: { member: TeamMember; onClose: () => void }) {
+  const [password, setPassword] = useState(makePassword);
+  const [logout, setLogout] = useState(true);
+  const err = password.length < 8 ? "At least 8 characters." : null;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`New password for ${member.name}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button
+            disabled={!!err}
+            onClick={() => {
+              writeDB((d) => {
+                d.team.find((t) => t.id === member.id)!.password = password;
+              });
+              if (logout) endSessions((s) => s.memberId === member.id);
+              toast("Password changed");
+              onClose();
+            }}
+          >
+            Save password
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-5">
+        <Field label="New password" error={err}>
+          <div className="flex gap-2">
+            <Input value={password} onChange={(e) => setPassword(e.target.value.slice(0, 40))} spellCheck={false} />
+            <Button variant="secondary" aria-label="Make a new password" className="h-12 w-12 px-0" onClick={() => setPassword(makePassword())}>
+              <RefreshCw className="size-4" aria-hidden />
+            </Button>
+          </div>
+        </Field>
+        <Toggle checked={logout} onChange={setLogout} label="Log them out now" hint="They sign in again with the new password." />
+      </div>
+    </Modal>
+  );
+}

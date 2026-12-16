@@ -1,8 +1,8 @@
 import type { SiteSettings } from "./types";
 
 /**
- * Contact details shown on the site. Frontend phase: fixed values.
- * Backend phase: read from D1, edited by the Super Admin in Settings.
+ * Default contact details. The Super Admin edits them in Settings
+ * (demo: stored in the demo database; backend: D1). Read them with useSettings().
  */
 export const defaultSettings: SiteSettings = {
   businessName: "VK Watches",
@@ -12,11 +12,7 @@ export const defaultSettings: SiteSettings = {
   email: "vkwatches8@gmail.com",
 };
 
-export function getSettings(): SiteSettings {
-  return defaultSettings;
-}
-
-const digits10 = (phone: string) => phone.replace(/\D/g, "").slice(-10);
+export const digits10 = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 
 /** 8169506665 -> "+91 81695 06665" */
 export function formatPhone(phone: string): string {

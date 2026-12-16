@@ -4,13 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useRouter } from "next/navigation";
 import { ChevronDown, LogOut, Search, SlidersHorizontal, X } from "lucide-react";
 import {
+  customerEndReason,
   endCustomerSession,
+  readGateNotice,
   serverSessionSnapshot,
   sessionSnapshot,
   setGateNotice,
   subscribeSession,
 } from "@/lib/access";
-import { applyFilters, EMPTY_FILTERS, getCatalogue, SORTS, type Filters, type SortKey } from "@/lib/catalogue";
+import { housekeep, useDB } from "@/lib/admin/db";
+import { applyFilters, buildCatalogue, EMPTY_FILTERS, SORTS, type Filters, type SortKey } from "@/lib/catalogue";
 import type { Catalogue, CatalogueProduct, CustomerSession } from "@/lib/types";
 import { Wordmark } from "@/components/brand/Logo";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -24,24 +27,29 @@ export function CatalogueApp() {
   const raw = useSyncExternalStore<string | null | undefined>(subscribeSession, sessionSnapshot, serverSessionSnapshot);
   const session = useMemo(() => (raw ? (JSON.parse(raw) as CustomerSession) : null), [raw]);
 
-  const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
+  const db = useDB();
+  // Rebuilt whenever the data changes, so "Sold out" updates live after a sale.
+  const catalogue = useMemo<Catalogue | null>(() => (db && session ? buildCatalogue() : null), [db, session]);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
-  const [open, setOpen] = useState<CatalogueProduct | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = useMemo(() => catalogue?.products.find((p) => p.id === openId) ?? null, [catalogue, openId]);
   const sheetRef = useRef<HTMLDialogElement>(null);
 
-  // No session (never approved, logged out, or 2 hours passed): back to the access page.
+  // No session (never approved, logged out by self or admin, or 2 hours passed): back to the access page.
   useEffect(() => {
-    if (raw === null) router.replace("/");
+    if (raw !== null) return;
+    if (!readGateNotice()) {
+      const why = customerEndReason();
+      if (why === "admin") setGateNotice("removed");
+      else if (why === "expired") setGateNotice("expired");
+    }
+    router.replace("/");
   }, [raw, router]);
 
   useEffect(() => {
-    if (!session) return;
-    let live = true;
-    getCatalogue().then((c) => live && setCatalogue(c));
-    return () => {
-      live = false;
-    };
-  }, [session]);
+    const id = setInterval(housekeep, 5000);
+    return () => clearInterval(id);
+  }, []);
 
   const expire = useCallback(() => {
     setGateNotice("expired");
@@ -55,17 +63,17 @@ export function CatalogueApp() {
 
   // Product window and the phone's back button: back closes the window instead of leaving.
   const openProduct = useCallback((p: CatalogueProduct) => {
-    setOpen((cur) => {
+    setOpenId((cur) => {
       if (!cur) history.pushState({ vkProduct: true }, "");
-      return p;
+      return p.id;
     });
   }, []);
   const closeProduct = useCallback(() => {
     if (history.state?.vkProduct) history.back();
-    else setOpen(null);
+    else setOpenId(null);
   }, []);
   useEffect(() => {
-    const onPop = () => setOpen(null);
+    const onPop = () => setOpenId(null);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);

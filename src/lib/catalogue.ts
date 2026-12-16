@@ -1,39 +1,56 @@
 /**
  * Catalogue service.
  *
- * FRONTEND PHASE: builds the customer view from sample data in the browser.
+ * FRONTEND PHASE: builds the customer view from the demo database, so products
+ * and stock changed in the Staff/Accounts panels show here.
  * BACKEND PHASE: replaced by GET /api/catalogue. The Worker reads the price view
  * from the session cookie and returns only that price and a sold-out flag, so a
  * reseller's browser never receives wholesale prices or stock counts.
  */
 import { mockPriceView } from "./access";
-import { MOCK_BRANDS, MOCK_CATEGORIES, MOCK_PRODUCTS } from "./mock-products";
+import { nameOf, readDB, totalStock } from "./admin/db";
 import type { Catalogue, CatalogueProduct } from "./types";
 
-const DAY = 86_400_000;
 const NEW_FOR_DAYS = 7;
 
 export async function getCatalogue(): Promise<Catalogue> {
-  await new Promise((r) => setTimeout(r, 350));
+  await new Promise((r) => setTimeout(r, 250));
+  return buildCatalogue();
+}
+
+export function buildCatalogue(): Catalogue {
+  const db = readDB();
   const view = mockPriceView();
   const now = Date.now();
-  const products: CatalogueProduct[] = MOCK_PRODUCTS.map((p) => ({
-    id: p.id,
-    code: p.code,
-    name: p.name,
-    brand: p.brand,
-    category: p.category,
-    price: p.prices[view],
-    soldOut: p.stock.wh1 + p.stock.wh2 + p.stock.wh3 === 0,
-    isNew: p.daysAgo <= NEW_FOR_DAYS,
-    addedAt: now - p.daysAgo * DAY,
-    specs: p.specs,
-    photos: Array.from({ length: p.photos }, (_, i) => ({
-      src: `/demo/${p.id}-${i + 1}.webp`,
-      alt: `${p.brand} ${p.name}, photo ${i + 1}`,
-    })),
-  }));
-  return { categories: MOCK_CATEGORIES, brands: MOCK_BRANDS, products };
+  const products: CatalogueProduct[] = db.products
+    .filter((p) => !p.hidden)
+    .map((p) => {
+      const brand = nameOf(db.brands, p.brandId);
+      return {
+        id: p.id,
+        code: p.code,
+        name: p.name,
+        brand,
+        category: nameOf(db.categories, p.categoryId),
+        price: p.prices[view],
+        soldOut: totalStock(p) <= 0,
+        isNew: now - p.createdAt <= NEW_FOR_DAYS * 86_400_000,
+        addedAt: p.createdAt,
+        specs: p.specs.filter((s) => s.value.trim()),
+        photos: (p.photos.length ? p.photos : ["/brand/vk-dark.png"]).map((src, i) => ({
+          src,
+          alt: `${brand} ${p.name}, photo ${i + 1}`,
+        })),
+      };
+    });
+  const used = (key: "brand" | "category") => new Set(products.map((p) => p[key]));
+  const usedCats = used("category");
+  const usedBrands = used("brand");
+  return {
+    categories: db.categories.map((c) => c.name).filter((n) => usedCats.has(n)),
+    brands: db.brands.map((b) => b.name).filter((n) => usedBrands.has(n)).sort(),
+    products,
+  };
 }
 
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });

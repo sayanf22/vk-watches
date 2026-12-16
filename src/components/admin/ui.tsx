@@ -1,0 +1,422 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Search, X } from "lucide-react";
+
+/* ---------- buttons ---------- */
+
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "accent";
+const VARIANT: Record<Variant, string> = {
+  primary: "bg-ink text-paper hover:bg-ink-3 disabled:bg-mist",
+  accent: "bg-sky text-ink hover:bg-[#8cbaff] disabled:bg-mist",
+  secondary: "border border-line bg-white text-ink hover:border-slate/50 disabled:text-mist",
+  ghost: "text-ink hover:bg-ink/5 disabled:text-mist",
+  danger: "border border-[#f3c9c4] bg-white text-[#b3261e] hover:bg-[#fdf0ef] disabled:text-mist",
+};
+
+export function Button({
+  variant = "primary",
+  size = "md",
+  className = "",
+  ...rest
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md" | "lg" }) {
+  const sz = size === "sm" ? "h-9 px-3.5 text-sm" : size === "lg" ? "h-13 px-6 text-base" : "h-11 px-5 text-sm";
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-bold transition-colors disabled:cursor-not-allowed ${sz} ${VARIANT[variant]} ${className}`}
+    />
+  );
+}
+
+/** Tap once, then tap again within 3 seconds to confirm. No popups. */
+export function ConfirmButton({
+  onConfirm,
+  children,
+  confirmText = "Tap again to confirm",
+  ...rest
+}: Omit<React.ComponentProps<typeof Button>, "onClick"> & { onConfirm: () => void; confirmText?: string }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <Button
+      {...rest}
+      onClick={() => {
+        if (armed) {
+          setArmed(false);
+          onConfirm();
+        } else setArmed(true);
+      }}
+    >
+      {armed ? confirmText : children}
+    </Button>
+  );
+}
+
+/* ---------- layout ---------- */
+
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: string;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">{title}</h1>
+        {description && <p className="mt-1.5 max-w-2xl text-sm text-slate sm:text-base">{description}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function Card({ className = "", children }: { className?: string; children: React.ReactNode }) {
+  return <section className={`rounded-[1.5rem] border border-line bg-white ${className}`}>{children}</section>;
+}
+
+export function CardHeader({ title, action }: { title: string; action?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
+      <h2 className="text-base font-extrabold text-ink">{title}</h2>
+      {action}
+    </div>
+  );
+}
+
+export function Stat({
+  label,
+  value,
+  hint,
+  tone = "plain",
+}: {
+  label: string;
+  value: React.ReactNode;
+  hint?: React.ReactNode;
+  tone?: "plain" | "dark" | "accent";
+}) {
+  const box =
+    tone === "dark" ? "bg-ink text-paper border-ink" : tone === "accent" ? "bg-sky text-ink border-sky" : "bg-white text-ink border-line";
+  const sub = tone === "dark" ? "text-mist" : tone === "accent" ? "text-ink/70" : "text-slate";
+  return (
+    <div className={`rounded-[1.5rem] border p-5 ${box}`}>
+      <p className={`text-xs font-bold uppercase tracking-[0.12em] ${sub}`}>{label}</p>
+      <p className="mt-2 text-3xl font-extrabold tracking-tight">{value}</p>
+      {hint && <p className={`mt-1 text-sm font-semibold ${sub}`}>{hint}</p>}
+    </div>
+  );
+}
+
+export function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
+  return (
+    <div className="px-6 py-12 text-center">
+      <p className="text-base font-bold text-ink">{title}</p>
+      {children && <div className="mt-1 text-sm text-slate">{children}</div>}
+    </div>
+  );
+}
+
+export function Badge({
+  tone = "plain",
+  children,
+}: {
+  tone?: "plain" | "dark" | "accent" | "ok" | "warn" | "bad";
+  children: React.ReactNode;
+}) {
+  const t = {
+    plain: "bg-paper text-ink border-line",
+    dark: "bg-ink text-paper border-ink",
+    accent: "bg-[#e3eeff] text-[#0f2a52] border-[#cfe0ff]",
+    ok: "bg-[#e6f6ee] text-[#14532d] border-[#c9ecd9]",
+    warn: "bg-[#fff4e0] text-[#7a4b00] border-[#ffe2ad]",
+    bad: "bg-[#fdecea] text-[#8c1d18] border-[#f6cdc9]",
+  }[tone];
+  return (
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-bold ${t}`}>
+      {children}
+    </span>
+  );
+}
+
+/* ---------- form fields ---------- */
+
+export const inputCls =
+  "h-12 w-full rounded-xl border border-line bg-white px-4 text-base text-ink placeholder:text-slate/70 focus:border-ink focus:outline-none disabled:bg-paper disabled:text-slate";
+
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+  className = "",
+}: {
+  label: string;
+  hint?: string;
+  error?: string | null;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="mb-1.5 block text-sm font-bold text-ink">{label}</span>
+      {children}
+      {error ? (
+        <span className="mt-1.5 block text-sm font-semibold text-[#b3261e]">{error}</span>
+      ) : hint ? (
+        <span className="mt-1.5 block text-xs font-semibold text-slate">{hint}</span>
+      ) : null}
+    </label>
+  );
+}
+
+export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={`${inputCls} ${props.className ?? ""}`} />;
+}
+
+export function Select({ className = "", ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <span className={`relative block ${className}`}>
+      <select {...props} className={`${inputCls} cursor-pointer appearance-none pr-11`} />
+      <ChevronDown className="pointer-events-none absolute right-4 top-1/2 size-4.5 -translate-y-1/2 text-slate" aria-hidden />
+    </span>
+  );
+}
+
+export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <textarea
+      {...props}
+      className={`min-h-24 w-full rounded-xl border border-line bg-white px-4 py-3 text-base text-ink placeholder:text-slate/70 focus:border-ink focus:outline-none ${props.className ?? ""}`}
+    />
+  );
+}
+
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  hint?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-center justify-between gap-4 rounded-xl py-2 text-left"
+    >
+      <span>
+        <span className="block text-sm font-bold text-ink">{label}</span>
+        {hint && <span className="mt-0.5 block text-xs font-semibold text-slate">{hint}</span>}
+      </span>
+      <span className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${checked ? "bg-ink" : "bg-line"}`}>
+        <span
+          className={`absolute top-1 size-5 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-6" : "translate-x-1"}`}
+        />
+      </span>
+    </button>
+  );
+}
+
+export function SearchBox({
+  value,
+  onChange,
+  placeholder = "Search",
+  className = "",
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  className?: string;
+}) {
+  return (
+    <label className={`relative block ${className}`}>
+      <span className="sr-only">{placeholder}</span>
+      <Search className="pointer-events-none absolute left-4 top-1/2 size-4.5 -translate-y-1/2 text-slate" aria-hidden />
+      <input
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value.slice(0, 60))}
+        placeholder={placeholder}
+        className={`${inputCls} rounded-full pl-11 [&::-webkit-search-cancel-button]:hidden`}
+      />
+    </label>
+  );
+}
+
+/** Segmented control, e.g. Today / 7 days / All. */
+export function Segments<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string; count?: number }[];
+}) {
+  return (
+    <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-white p-1 [scrollbar-width:none]">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-colors ${
+            value === o.value ? "bg-ink text-paper" : "text-ink hover:bg-paper"
+          }`}
+        >
+          {o.label}
+          {o.count !== undefined && (
+            <span className={`text-xs ${value === o.value ? "text-mist" : "text-slate"}`}>{o.count}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- modal ---------- */
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  size = "md",
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  size?: "md" | "lg";
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onClick={(e) => e.target === ref.current && onClose()}
+      aria-label={title}
+      className={`admin-dialog m-0 mt-auto max-h-[94dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] bg-white p-0 text-ink backdrop:bg-ink/60 sm:m-auto sm:w-[calc(100%-2rem)] sm:rounded-[1.75rem] ${
+        size === "lg" ? "sm:max-w-3xl" : "sm:max-w-lg"
+      }`}
+    >
+      {open && (
+        <div className="flex max-h-[94dvh] flex-col">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
+            <h2 className="text-lg font-extrabold">{title}</h2>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="flex size-10 items-center justify-center rounded-full bg-paper text-ink hover:bg-line"
+            >
+              <X className="size-5" aria-hidden />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>
+          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">{footer}</div>}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+/* ---------- toast ---------- */
+
+const TOAST = "vk:toast";
+export function toast(message: string, tone: "ok" | "bad" = "ok") {
+  window.dispatchEvent(new CustomEvent(TOAST, { detail: { message, tone } }));
+}
+
+export function Toaster() {
+  const [items, setItems] = useState<{ id: number; message: string; tone: "ok" | "bad" }[]>([]);
+  useEffect(() => {
+    let n = 0;
+    const on = (e: Event) => {
+      const { message, tone } = (e as CustomEvent).detail;
+      const id = ++n;
+      setItems((x) => [...x.slice(-2), { id, message, tone }]);
+      setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), 3200);
+    };
+    window.addEventListener(TOAST, on);
+    return () => window.removeEventListener(TOAST, on);
+  }, []);
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4" aria-live="polite">
+      {items.map((t) => (
+        <div
+          key={t.id}
+          className={`animate-rise rounded-full px-5 py-3 text-sm font-bold shadow-lg ${
+            t.tone === "ok" ? "bg-ink text-paper" : "bg-[#b3261e] text-white"
+          }`}
+        >
+          {t.message}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- misc ---------- */
+
+export function useNow(ms = 1000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(id);
+  }, [ms]);
+  return now;
+}
+
+export function Thumb({ src, className = "" }: { src?: string; className?: string }) {
+  return (
+    <span className={`block shrink-0 overflow-hidden rounded-xl bg-paper ${className}`}>
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" className="size-full object-contain" />
+      )}
+    </span>
+  );
+}
+
+/** Small table wrapper that scrolls sideways on phones instead of breaking the page. */
+export function TableWrap({ children }: { children: React.ReactNode }) {
+  return <div className="overflow-x-auto">{children}</div>;
+}
+export const thCls = "whitespace-nowrap px-5 py-3 text-left text-xs font-bold uppercase tracking-[0.1em] text-slate";
+export const tdCls = "px-5 py-3.5 align-middle text-sm";
+
+/** Opens a form when the page is reached with ?new=1 (from Home quick actions). */
+export function useOpenFromQuery(): [boolean, (v: boolean) => void] {
+  const [open, setOpen] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const yes = new URLSearchParams(window.location.search).get("new") === "1";
+    if (yes) history.replaceState(history.state, "", window.location.pathname);
+    return yes;
+  });
+  return [open, setOpen];
+}

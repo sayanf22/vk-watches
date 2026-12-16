@@ -128,7 +128,9 @@ export function AccessGate() {
               <p className="mb-6 rounded-2xl border border-line-dark bg-ink px-4 py-3 text-sm font-semibold text-paper">
                 {notice === "expired"
                   ? "Your 2-hour session has ended. Enter your code to continue."
-                  : "You've logged out. Enter your code to come back in."}
+                  : notice === "removed"
+                    ? "VK Watches has ended your session. Enter your code to request access again."
+                    : "You've logged out. Enter your code to come back in."}
               </p>
             )}
             <Heading icon={<KeyRound className="size-5" aria-hidden />} title="Enter access code">

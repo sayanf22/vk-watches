@@ -3,7 +3,8 @@
 import { useEffect, useRef } from "react";
 import { MessageCircle, X } from "lucide-react";
 import { formatPrice } from "@/lib/catalogue";
-import { getSettings, whatsappMessageHref } from "@/lib/settings";
+import { whatsappMessageHref } from "@/lib/settings";
+import { useSettings } from "@/lib/admin/db";
 import type { CatalogueProduct } from "@/lib/types";
 import { Gallery } from "./Gallery";
 import { ProductPhoto } from "./ProductPhoto";
@@ -28,9 +29,9 @@ export function ProductDialog({
     if (product && !d.open) d.showModal();
     if (!product && d.open) d.close();
     bodyRef.current?.scrollTo({ top: 0 });
-  }, [product]);
+  }, [product?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- only on a different product, not on live data refresh
 
-  const s = getSettings();
+  const s = useSettings();
   const p = product;
   const enquiry = p
     ? whatsappMessageHref(

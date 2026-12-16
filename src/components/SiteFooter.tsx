@@ -1,8 +1,11 @@
+"use client";
+
 import { MessageCircle, Phone } from "lucide-react";
-import { formatPhone, getSettings, telHref } from "@/lib/settings";
+import { useSettings } from "@/lib/admin/db";
+import { formatPhone, telHref } from "@/lib/settings";
 
 export function SiteFooter({ tone = "dark" }: { tone?: "dark" | "light" }) {
-  const s = getSettings();
+  const s = useSettings();
   const muted = tone === "dark" ? "text-mist" : "text-slate";
   const strong = tone === "dark" ? "text-paper" : "text-ink";
   const chip =
