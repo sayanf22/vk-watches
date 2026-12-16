@@ -83,6 +83,16 @@ em, i, cite, address, dfn, var { font-style: normal; }
 }
 .animate-pulse-ring { animation: pulse-ring 2.4s ease-out infinite; }
 
+/* Dialogs: lock page scroll while open, animate in. */
+html:has(dialog[open]) { overflow: hidden; }
+.product-dialog[open] { animation: rise 320ms cubic-bezier(.2,.7,.2,1) both; }
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+.sheet-dialog[open] { animation: sheet-up 320ms cubic-bezier(.2,.7,.2,1) both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-sweep, .animate-rise, .animate-pulse-ring { animation: none; }
+  .animate-sweep, .animate-rise, .animate-pulse-ring,
+  .product-dialog[open], .sheet-dialog[open] { animation: none; }
 }

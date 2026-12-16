@@ -22,6 +22,43 @@ export interface CustomerSession {
 export interface SiteSettings {
   businessName: string;
   phone: string;
+  /** Link used by the general WhatsApp buttons (the client's QR link). */
   whatsappUrl: string;
+  /** Number used for product enquiries with a prefilled message. */
+  whatsappNumber: string;
   email: string;
+}
+
+export interface ProductPhoto {
+  src: string;
+  alt: string;
+}
+
+export interface ProductSpec {
+  label: string;
+  value: string;
+}
+
+/**
+ * A product as one customer sees it: one price (for their type only) and a
+ * sold-out flag. Stock counts and the other price tiers never reach the browser.
+ */
+export interface CatalogueProduct {
+  id: string;
+  code: string;
+  name: string;
+  brand: string;
+  category: string;
+  price: number;
+  soldOut: boolean;
+  isNew: boolean;
+  photos: ProductPhoto[];
+  specs: ProductSpec[];
+  addedAt: number;
+}
+
+export interface Catalogue {
+  categories: string[];
+  brands: string[];
+  products: CatalogueProduct[];
 }

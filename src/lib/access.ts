@@ -8,18 +8,26 @@
  *  - the session is an httpOnly cookie that expires after 2 hours
  * Keep the function signatures so the screens don't change.
  */
-import type { AccessRequest, AccessRequestStatus, CustomerSession } from "./types";
+import type { AccessRequest, AccessRequestStatus, CustomerSession, CustomerType } from "./types";
 
 export const SESSION_HOURS = 2;
-/** How long a request waits for approval before it expires. Client to confirm. */
-export const REQUEST_WAIT_MINUTES = 10;
+/** How long a request waits for approval before it cancels (client: 1-2 minutes). */
+export const REQUEST_WAIT_MINUTES = 2;
 
-const MOCK_CODES = ["VKW-WS26", "VKW-RS26", "VKW-NU26"];
+/** Mock codes and the price view each opens. Backend: stored in D1, editable by the Super Admin. */
+const MOCK_CODES: Record<string, CustomerType> = {
+  "VKW-WS26": "wholesale",
+  "VKW-RS26": "reseller",
+  "VKW-NU26": "regular",
+};
 const MOCK_APPROVE_AFTER_MS = 6000;
 
 const REQ_KEY = "vk.access.request";
 const SESSION_KEY = "vk.access.session";
 const FAIL_KEY = "vk.access.fails";
+/** Mock only. The real price view stays on the server, tied to the session cookie. */
+const VIEW_KEY = "vk.mock.view";
+const CODE_KEY = "vk.mock.code";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -40,7 +48,7 @@ export async function checkAccessCode(code: string): Promise<CodeCheck> {
   if (fails.until > Date.now()) {
     return { ok: false, reason: "locked", retryInSeconds: Math.ceil((fails.until - Date.now()) / 1000) };
   }
-  if (MOCK_CODES.includes(normaliseCode(code))) {
+  if (normaliseCode(code) in MOCK_CODES) {
     sessionStorage.removeItem(FAIL_KEY);
     return { ok: true };
   }
@@ -68,6 +76,7 @@ export async function sendAccessRequest(input: {
     status: "pending",
   };
   sessionStorage.setItem(REQ_KEY, JSON.stringify(req));
+  sessionStorage.setItem(CODE_KEY, input.code);
   return req;
 }
 
@@ -86,7 +95,9 @@ export async function getRequestStatus(id: string): Promise<AccessRequestStatus>
       expiresAt: now + SESSION_HOURS * 3_600_000,
     };
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    sessionStorage.setItem(VIEW_KEY, MOCK_CODES[sessionStorage.getItem(CODE_KEY) ?? ""] ?? "regular");
     sessionStorage.removeItem(REQ_KEY);
+    sessionStorage.removeItem(CODE_KEY);
     return "approved";
   }
   return "pending";
@@ -110,7 +121,13 @@ export function getCustomerSession(): CustomerSession | null {
 
 export function endCustomerSession(): void {
   sessionStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(VIEW_KEY);
   window.dispatchEvent(new Event(SESSION_EVENT));
+}
+
+/** Mock only: which price view the current session sees. */
+export function mockPriceView(): CustomerType {
+  return (sessionStorage.getItem(VIEW_KEY) as CustomerType | null) ?? "regular";
 }
 
 /* For useSyncExternalStore: a stable string snapshot of the session. */
@@ -129,4 +146,18 @@ export function sessionSnapshot(): string | null {
 /** undefined on the server (not known yet), null when there is no session. */
 export function serverSessionSnapshot(): string | null | undefined {
   return undefined;
+}
+
+/* One-time notice shown on the access page (e.g. after the 2-hour session ends). */
+export type GateNotice = "expired" | "signed-out";
+const NOTICE_KEY = "vk.notice";
+export function setGateNotice(n: GateNotice): void {
+  sessionStorage.setItem(NOTICE_KEY, n);
+}
+export function readGateNotice(): GateNotice | null {
+  return sessionStorage.getItem(NOTICE_KEY) as GateNotice | null;
+}
+export function clearGateNotice(): void {
+  sessionStorage.removeItem(NOTICE_KEY);
+  window.dispatchEvent(new Event(SESSION_EVENT));
 }

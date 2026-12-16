@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, KeyRound, LockKeyhole, RotateCcw, X } from "lucide-react";
 import {
   cancelAccessRequest,
   checkAccessCode,
+  clearGateNotice,
+  readGateNotice,
+  subscribeSession,
   getCustomerSession,
   getRequestStatus,
   isValidMobile,
@@ -38,6 +41,7 @@ export function AccessGate() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [request, setRequest] = useState<AccessRequest | null>(null);
+  const notice = useSyncExternalStore(subscribeSession, readGateNotice, () => null);
 
   // Already approved in this browser tab: go straight to the catalogue.
   useEffect(() => {
@@ -75,6 +79,7 @@ export function AccessGate() {
     }
     setBusy(true);
     setError(null);
+    if (notice) clearGateNotice();
     const res = await checkAccessCode(c);
     setBusy(false);
     if (res.ok) {
@@ -119,6 +124,13 @@ export function AccessGate() {
       <div className="mt-8" aria-live="polite">
         {step === "code" && (
           <form onSubmit={submitCode} className="animate-rise" noValidate>
+            {notice && (
+              <p className="mb-6 rounded-2xl border border-line-dark bg-ink px-4 py-3 text-sm font-semibold text-paper">
+                {notice === "expired"
+                  ? "Your 2-hour session has ended. Enter your code to continue."
+                  : "You've logged out. Enter your code to come back in."}
+              </p>
+            )}
             <Heading icon={<KeyRound className="size-5" aria-hidden />} title="Enter access code">
               Use the code shared with you by VK Watches.
             </Heading>
@@ -322,10 +334,13 @@ function Spinner() {
 }
 
 function Waiting({ request, onCancel }: { request: AccessRequest; onCancel: () => void }) {
-  const sentAt = new Date(request.createdAt).toLocaleTimeString("en-IN", {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const [now, setNow] = useState(() => request.createdAt);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const left = Math.max(0, Math.ceil((request.createdAt + REQUEST_WAIT_MINUTES * 60_000 - now) / 1000));
+  const leftText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
   const masked = `${request.mobile.slice(0, 2)}••••••${request.mobile.slice(-2)}`;
   return (
     <div className="animate-rise text-center">
@@ -338,7 +353,7 @@ function Waiting({ request, onCancel }: { request: AccessRequest; onCancel: () =
         {[
           ["Name", request.name],
           ["Mobile", `+91 ${masked}`],
-          ["Sent at", sentAt],
+          ["Request cancels in", leftText],
         ].map(([k, v]) => (
           <div key={k} className="flex items-center justify-between gap-4 py-3">
             <dt className="text-slate">{k}</dt>
