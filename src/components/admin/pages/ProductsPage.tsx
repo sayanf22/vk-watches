@@ -252,7 +252,7 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
       <div className="flex flex-col gap-6">
         <section>
           <p className="text-sm font-bold">Photos</p>
-          <p className="mt-0.5 text-xs font-semibold text-slate">Up to 8. The first one is the cover. Photos are never cropped on the website.</p>
+          <p className="mt-0.5 text-xs font-semibold text-slate">Up to 8. The first one is the cover. Photos fill a square frame on the website, as shown here, so keep the watch in the middle.</p>
           <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
             {photos.map((src, i) => (
               <div key={`${i}-${src.slice(-12)}`} className="group relative">

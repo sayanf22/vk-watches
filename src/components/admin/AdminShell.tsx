@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CircleHelp, LogOut, Menu, X } from "lucide-react";
+import { CircleHelp, Eye, LogOut, Menu, X } from "lucide-react";
 import { signOut, useAdminSession, type AdminSession } from "@/lib/admin/auth";
 import { housekeep, ROLE_LABEL, useDB } from "@/lib/admin/db";
 import { Wordmark } from "@/components/brand/Logo";
 import { ADMIN_BASE, canOpen, navFor, type NavItem } from "./nav";
 import { Guide, useGuideAutoOpen } from "./Guide";
+import { OPEN_GUIDE_EVENT } from "./Guide";
 import { Toaster } from "./ui";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
@@ -42,6 +43,12 @@ function Panel({ session, path, children }: { session: AdminSession; path: strin
   const [guideOpen, setGuideOpen] = useGuideAutoOpen(session.role);
   const drawer = useRef<HTMLDialogElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const open = () => setGuideOpen(true);
+    window.addEventListener(OPEN_GUIDE_EVENT, open);
+    return () => window.removeEventListener(OPEN_GUIDE_EVENT, open);
+  }, [setGuideOpen]);
 
   useEffect(() => {
     drawer.current?.close();
@@ -186,6 +193,13 @@ function SideContent({
         )}
       </nav>
       <div className="flex flex-col gap-0.5 border-t border-line-dark p-3">
+        <Link
+          href="/catalogue"
+          prefetch={false}
+          className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.95rem] font-semibold text-paper hover:bg-ink-3"
+        >
+          <Eye className="size-[1.15rem]" aria-hidden /> Preview catalogue
+        </Link>
         <button
           type="button"
           onClick={onGuide}

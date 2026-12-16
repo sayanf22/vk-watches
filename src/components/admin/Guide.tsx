@@ -20,11 +20,13 @@ interface Step {
 const STEPS: Record<Role, Step[]> = {
   super: [
     { title: "Welcome, this is your control panel", text: "You can see and change everything here: approvals, products, stock and sales.", rows: ["Approvals", "Products & stock", "Sales"], action: "Open" },
-    { title: "Approve every login", text: "When a customer or team member signs in, they appear in Approvals. Check the name and number, then tap Approve. Requests cancel after 2 minutes.", rows: ["Rahul Sharma · Reseller", "+91 98765 43210", "Waiting 0:42"], action: "Approve" },
+    { title: "Approve every login", text: "When a customer or team member signs in, they appear in Approvals with their name, number and type. Requests cancel after 2 minutes.", rows: ["Rahul Sharma · Reseller", "+91 98765 43210", "Waiting 0:42"], action: "Approve" },
+    { title: "Choose how long they stay", text: "Before approving a customer, pick 2 h, 4 h, 8 h or 1 day. When the time ends they're logged out by themselves.", rows: ["2 h   4 h   8 h   1 day", "Rahul Sharma · Reseller", "Approve for 4 h"], action: "Approve" },
+    { title: "Add time or log out", text: "Who's online shows everyone inside and when each session ends. Tap +30 min, +1 h or +2 h to give more time, or Log out to end it now.", rows: ["Anil Traders · ends 6:40 pm", "+30 min   +1 h   +2 h", "Neha Gupta · ends 7:10 pm"], action: "+1 h" },
     { title: "Three access codes", text: "Wholesalers, resellers and normal users each get their own code, and each code shows only its own prices.", rows: ["Wholesaler · VKW-WS26", "Reseller · VKW-RS26", "Normal user · VKW-NU26"], action: "Change code" },
-    { title: "Log out anyone", text: "Who's online shows everyone signed in right now. Tap Log out to end anyone's session straight away.", rows: ["Anil Traders · 1 h 10 m left", "Neha Gupta · 1 h 40 m left", "Ravi · Staff"], action: "Log out" },
     { title: "Team logins", text: "Create logins for staff and accounts. You can reset a password or turn a login off at any time.", rows: ["Ravi · Staff", "Priya · Accounts", "New login"], action: "Add login" },
-    { title: "Contact details", text: "Change the phone number and WhatsApp link in Settings. The website updates straight away.", rows: ["Phone number", "WhatsApp link", "WhatsApp number"], action: "Save" },
+    { title: "Customer enquiries", text: "Customers send one watch or a whole list on WhatsApp. Each message has names, codes, prices, quantities and links. Set the number in Settings.", rows: ["1. Heritage Diver 41 × 2", "2. Pulse S · qty not decided", "Link to each watch"], action: "Send" },
+    { title: "Help on every page", text: "Tap How this page works at the top of any page for step-by-step help, or open Help in the menu for everything in one place.", rows: ["How this page works", "Help", "Play the short guide"], action: "Open" },
   ],
   staff: [
     { title: "Welcome to the Staff panel", text: "You add products, photos and stock for all 3 warehouses.", rows: ["Products", "Stock", "Warehouses"], action: "Open" },
@@ -32,16 +34,19 @@ const STEPS: Record<Role, Step[]> = {
     { title: "Add stock", text: "In Stock, pick a product and a warehouse, then add units. You can also move units between warehouses.", rows: ["Warehouse 1 · 4 units", "Warehouse 2 · 2 units", "Warehouse 3 · 0 units"], action: "Add stock" },
     { title: "Categories and brands", text: "Create your own categories and brands. Customers filter the catalogue by them.", rows: ["Men", "Women", "Smart"], action: "Add" },
     { title: "Sold out is automatic", text: "When all warehouses reach 0, customers see Sold out. Add stock and it shows again.", rows: ["Total stock · 0", "Customers see: Sold out", "Add stock to show it again"], action: "Got it" },
+    { title: "Help on every page", text: "Tap How this page works at the top of any page for step-by-step help, or open Help in the menu.", rows: ["How this page works", "Help", "Play the short guide"], action: "Open" },
   ],
   accounts: [
     { title: "Welcome to the Accounts panel", text: "You record sales and goods returns for all 3 warehouses.", rows: ["Sales", "Goods returns", "Payment modes"], action: "Open" },
     { title: "Record a sale", text: "Enter the customer, pick the watches and warehouse, check the rate and choose how they paid. Stock goes down by itself.", rows: ["Customer name & mobile", "Watch · qty · rate", "Paid by UPI"], action: "Save sale" },
     { title: "Goods return", text: "Find the sale, pick what came back and the warehouse it goes to. Stock goes back up by itself.", rows: ["Sale #1003", "Chrono 43 · 1 unit", "Back to Warehouse 3"], action: "Save return" },
     { title: "Payment modes", text: "Add or turn off payment modes such as cash, UPI or bank transfer.", rows: ["Cash", "UPI", "Bank transfer"], action: "Add" },
+    { title: "Help on every page", text: "Tap How this page works at the top of any page for step-by-step help, or open Help in the menu.", rows: ["How this page works", "Help", "Play the short guide"], action: "Open" },
   ],
 };
 
-const STEP_MS = 6000;
+const STEP_MS = 7000;
+export const OPEN_GUIDE_EVENT = "vk:guide:open";
 const seenKey = (role: Role) => `vk.guide.seen.${role}`;
 const GUIDE_EVT = "vk:guide";
 

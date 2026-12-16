@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Search, X } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { ChevronDown, CircleHelp, Lightbulb, Search, X } from "lucide-react";
+import { helpForPath, type PageHelpContent } from "./help";
 
 /* ---------- buttons ---------- */
 
@@ -69,14 +71,63 @@ export function PageHeader({
   description?: string;
   actions?: React.ReactNode;
 }) {
+  const path = usePathname();
+  const help = helpForPath(path);
+  const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">{title}</h1>
-        {description && <p className="mt-1.5 max-w-2xl text-sm text-slate sm:text-base">{description}</p>}
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">{title}</h1>
+          {description && <p className="mt-1.5 max-w-2xl text-sm text-slate sm:text-base">{description}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {help && (
+            <Button variant="secondary" aria-expanded={open} aria-controls="page-help" onClick={() => setOpen(!open)}>
+              <CircleHelp className="size-4" aria-hidden /> {open ? "Hide help" : "How this page works"}
+            </Button>
+          )}
+          {actions}
+        </div>
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {help && open && <HelpBox id="page-help" help={help} onClose={() => setOpen(false)} />}
     </div>
+  );
+}
+
+export function HelpBox({ id, help, onClose }: { id?: string; help: PageHelpContent; onClose?: () => void }) {
+  return (
+    <section id={id} className="animate-rise rounded-[1.5rem] border border-[#cfe0ff] bg-[#eef4ff] p-5 sm:p-6">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#2b5fb3]">How it works</p>
+          <h2 className="mt-1 text-lg font-extrabold text-ink">{help.title}</h2>
+          <p className="mt-1 max-w-3xl text-sm text-slate">{help.summary}</p>
+        </div>
+        {onClose && (
+          <button type="button" aria-label="Close help" onClick={onClose} className="flex size-9 shrink-0 items-center justify-center rounded-full hover:bg-white">
+            <X className="size-4" aria-hidden />
+          </button>
+        )}
+      </div>
+      <ol className="mt-4 grid gap-2 lg:grid-cols-2">
+        {help.steps.map((s, i) => (
+          <li key={s} className="flex gap-3 rounded-2xl bg-white p-3.5 text-sm text-ink">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ink text-xs font-extrabold text-paper">{i + 1}</span>
+            <span className="pt-0.5">{s}</span>
+          </li>
+        ))}
+      </ol>
+      {help.tips && (
+        <ul className="mt-3 flex flex-col gap-1.5">
+          {help.tips.map((t) => (
+            <li key={t} className="flex gap-2 text-sm font-semibold text-[#2b5fb3]">
+              <Lightbulb className="mt-0.5 size-4 shrink-0" aria-hidden /> {t}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -397,7 +448,7 @@ export function Thumb({ src, className = "" }: { src?: string; className?: strin
     <span className={`block shrink-0 overflow-hidden rounded-xl bg-paper ${className}`}>
       {src && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" className="size-full object-contain" />
+        <img src={src} alt="" className="size-full object-cover" />
       )}
     </span>
   );

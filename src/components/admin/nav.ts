@@ -3,6 +3,7 @@ import {
   History,
   KeyRound,
   LayoutDashboard,
+  LifeBuoy,
   Radio,
   ReceiptIndianRupee,
   Settings,
@@ -47,6 +48,7 @@ export const NAV: NavItem[] = [
   { href: `${ADMIN_BASE}/returns`, label: "Goods returns", icon: Undo2, roles: ACCOUNTS, group: "Sales" },
   { href: `${ADMIN_BASE}/payment-modes`, label: "Payment modes", icon: Wallet, roles: ACCOUNTS, group: "Sales" },
   { href: `${ADMIN_BASE}/settings`, label: "Settings", icon: Settings, roles: SUPER, group: "Control" },
+  { href: `${ADMIN_BASE}/help`, label: "Help", icon: LifeBuoy, roles: ALL, group: "Control" },
 ];
 
 export const navFor = (role: Role) => NAV.filter((n) => n.roles.includes(role));
