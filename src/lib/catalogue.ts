@@ -29,7 +29,7 @@ export async function getCatalogue(): Promise<Catalogue> {
     addedAt: now - p.daysAgo * DAY,
     specs: p.specs,
     photos: Array.from({ length: p.photos }, (_, i) => ({
-      src: `/demo/${p.id}-${i + 1}.svg`,
+      src: `/demo/${p.id}-${i + 1}.webp`,
       alt: `${p.brand} ${p.name}, photo ${i + 1}`,
     })),
   }));

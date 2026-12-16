@@ -23,7 +23,7 @@ export function ProductPhoto({
         alt=""
         aria-hidden
         loading={eager ? "eager" : "lazy"}
-        className="absolute inset-0 -z-10 size-full scale-[2] object-cover opacity-80 blur-[90px]"
+        className="absolute inset-0 -z-10 size-full scale-150 object-cover opacity-90 blur-[40px]"
         draggable={false}
       />
       <img
