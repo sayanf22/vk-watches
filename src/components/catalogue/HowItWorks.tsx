@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { Clock, KeyRound, ListPlus, MessageCircle, Search, ShieldCheck, UserCheck, X, type LucideIcon } from "lucide-react";
+import { DemoPlayer } from "@/components/demo/DemoPlayer";
+import { customerDemo } from "@/components/demo/scripts";
 
 export interface HelpStep {
   icon: LucideIcon;
@@ -124,6 +126,10 @@ export function HowItWorksDialog({ open, onClose }: { open: boolean; onClose: ()
             </button>
           </div>
           <div className="overflow-y-auto overscroll-contain px-3 pb-3 sm:px-4">
+            <div className="px-1 pb-3">
+              <DemoPlayer demo={customerDemo} autoplay />
+              <p className="mt-2 px-1 text-xs font-semibold text-slate">A 30-second tour. Tap it to pause, or read the steps below.</p>
+            </div>
             <HelpSteps steps={CUSTOMER_STEPS} />
           </div>
           <div className="border-t border-line-dark p-4">

@@ -5,6 +5,8 @@ import { ArrowRight, Eye, Play } from "lucide-react";
 import { useAdminSession } from "@/lib/admin/auth";
 import { ROLE_LABEL } from "@/lib/admin/db";
 import { CUSTOMER_STEPS, HelpSteps } from "@/components/catalogue/HowItWorks";
+import { DemoPlayer } from "@/components/demo/DemoPlayer";
+import { customerDemo, demoFor } from "@/components/demo/scripts";
 import { HELP, HELP_ORDER } from "../help";
 import { ADMIN_BASE } from "../nav";
 import { OPEN_GUIDE_EVENT } from "../Guide";
@@ -46,7 +48,7 @@ export function HelpPage() {
 
       {order.map((k) => (
         <div key={k} id={`help-${k}`} className="scroll-mt-24">
-          <HelpBox help={HELP[k]} />
+          <HelpBox help={HELP[k]} demo={demoFor(k, me.role)} />
           <Link href={`${ADMIN_BASE}/${k}`} className="mt-2 inline-flex items-center gap-1.5 px-2 text-sm font-bold text-ink underline-offset-4 hover:underline">
             Open {HELP[k].title} <ArrowRight className="size-4" aria-hidden />
           </Link>
@@ -60,7 +62,10 @@ export function HelpPage() {
           <p className="mt-1 max-w-3xl text-sm text-mist">
             This is the guide customers get in the catalogue. Their WhatsApp messages reach the enquiry number set in Settings.
           </p>
-          <div className="mt-4">
+          <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            <div>
+              <DemoPlayer demo={customerDemo} autoplay={false} />
+            </div>
             <HelpSteps steps={CUSTOMER_STEPS} />
           </div>
           <Link href="/catalogue" className="mt-4 inline-flex items-center gap-2 rounded-full bg-paper px-5 py-3 text-sm font-bold text-ink">
