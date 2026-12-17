@@ -2,13 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ChevronDown, CircleHelp, Lightbulb, Search, X } from "lucide-react";
+import { ChevronDown, CircleHelp, Lightbulb, Minus, Plus, Search, X } from "lucide-react";
+import { useAdminSession } from "@/lib/admin/auth";
+import { DemoPlayer, type AnyDemo } from "@/components/demo/DemoPlayer";
+import { demoFor } from "@/components/demo/scripts";
 import { helpForPath, type PageHelpContent } from "./help";
 
 /* ---------- buttons ---------- */
 
-type Variant = "primary" | "secondary" | "ghost" | "danger" | "accent";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "dangerSolid" | "accent";
 const VARIANT: Record<Variant, string> = {
+  dangerSolid: "bg-[#b3261e] text-white hover:bg-[#931f18] disabled:bg-mist",
   primary: "bg-ink text-paper hover:bg-ink-3 disabled:bg-mist",
   accent: "bg-sky text-ink hover:bg-[#8cbaff] disabled:bg-mist",
   secondary: "border border-line bg-white text-ink hover:border-slate/50 disabled:text-mist",
@@ -73,6 +77,8 @@ export function PageHeader({
 }) {
   const path = usePathname();
   const help = helpForPath(path);
+  const me = useAdminSession();
+  const slug = path.split("/").filter(Boolean)[1] ?? "home";
   const [open, setOpen] = useState(false);
   return (
     <div className="flex flex-col gap-4">
@@ -90,14 +96,28 @@ export function PageHeader({
           {actions}
         </div>
       </div>
-      {help && open && <HelpBox id="page-help" help={help} onClose={() => setOpen(false)} />}
+      {help && open && (
+        <HelpBox id="page-help" help={help} demo={me ? demoFor(slug, me.role) : null} autoplay onClose={() => setOpen(false)} />
+      )}
     </div>
   );
 }
 
-export function HelpBox({ id, help, onClose }: { id?: string; help: PageHelpContent; onClose?: () => void }) {
+export function HelpBox({
+  id,
+  help,
+  demo,
+  autoplay = false,
+  onClose,
+}: {
+  id?: string;
+  help: PageHelpContent;
+  demo?: AnyDemo | null;
+  autoplay?: boolean;
+  onClose?: () => void;
+}) {
   return (
-    <section id={id} className="animate-rise rounded-[1.5rem] border border-[#cfe0ff] bg-[#eef4ff] p-5 sm:p-6">
+    <section id={id} className="animate-rise rounded-[1.5rem] border border-[#cfe0ff] bg-[#eef4ff] p-4 sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#2b5fb3]">How it works</p>
@@ -110,7 +130,23 @@ export function HelpBox({ id, help, onClose }: { id?: string; help: PageHelpCont
           </button>
         )}
       </div>
-      <ol className="mt-4 grid gap-2 lg:grid-cols-2">
+      <div className={`mt-4 grid gap-4 ${demo ? "xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : ""}`}>
+        {demo && (
+          <div>
+            <DemoPlayer demo={demo} autoplay={autoplay} />
+            <p className="mt-2 px-1 text-xs font-semibold text-slate">Tap the video to pause. Use the arrows to go step by step.</p>
+          </div>
+        )}
+        <HelpSteps help={help} />
+      </div>
+    </section>
+  );
+}
+
+function HelpSteps({ help }: { help: PageHelpContent }) {
+  return (
+    <div>
+      <ol className="grid gap-2">
         {help.steps.map((s, i) => (
           <li key={s} className="flex gap-3 rounded-2xl bg-white p-3.5 text-sm text-ink">
             <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ink text-xs font-extrabold text-paper">{i + 1}</span>
@@ -127,7 +163,7 @@ export function HelpBox({ id, help, onClose }: { id?: string; help: PageHelpCont
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -470,4 +506,86 @@ export function useOpenFromQuery(): [boolean, (v: boolean) => void] {
     return yes;
   });
   return [open, setOpen];
+}
+
+/** Number field with − and + buttons. */
+export function QtyInput({
+  value,
+  onChange,
+  min = 1,
+  max = 99999,
+  label = "Units",
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  min?: number;
+  max?: number;
+  label?: string;
+}) {
+  const n = Number(value) || 0;
+  const set = (v: number) => onChange(String(Math.min(max, Math.max(min, v))));
+  return (
+    <div className="flex gap-2" role="group" aria-label={label}>
+      <Button variant="secondary" aria-label="One less" disabled={n <= min} className="h-12 w-12 px-0 text-lg" onClick={() => set(n - 1)}>
+        <Minus className="size-4" aria-hidden />
+      </Button>
+      <Input
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/[^\d]/g, "").slice(0, 5))}
+        onBlur={() => set(n)}
+        inputMode="numeric"
+        aria-label={label}
+        className="text-center text-lg font-bold"
+      />
+      <Button variant="secondary" aria-label="One more" disabled={n >= max} className="h-12 w-12 px-0 text-lg" onClick={() => set(n + 1)}>
+        <Plus className="size-4" aria-hidden />
+      </Button>
+    </div>
+  );
+}
+
+/** Yes / no confirmation for actions that change someone's access or stock. */
+export function ConfirmDialog({
+  open,
+  title,
+  children,
+  confirmLabel,
+  tone = "primary",
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  children: React.ReactNode;
+  confirmLabel: string;
+  tone?: "primary" | "danger";
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant={tone === "danger" ? "dangerSolid" : "primary"}
+            onClick={() => {
+              onConfirm();
+              onClose();
+            }}
+            autoFocus
+          >
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <div className="text-base text-ink">{children}</div>
+    </Modal>
+  );
 }

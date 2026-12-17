@@ -39,9 +39,9 @@ import {
   thCls,
   Thumb,
   toast,
+  QtyInput,
   useOpenFromQuery,
 } from "../ui";
-import { QtyInput } from "./StockPage";
 
 type Range = "today" | "7" | "30" | "all";
 const since = (r: Range) => {
@@ -582,7 +582,7 @@ function ReturnForm({ saleId, onClose }: { saleId?: string; onClose: () => void 
                     {max > 0 && p ? (
                       <div className="mt-3 grid gap-3 sm:grid-cols-2">
                         <Field label={`Units back (max ${max})`}>
-                          <QtyInput value={String(qty[k] ?? 0)} onChange={(v) => setQty({ ...qty, [k]: Math.min(max, Math.max(0, Number(v) || 0)) })} />
+                          <QtyInput min={0} max={max} value={String(qty[k] ?? 0)} onChange={(v) => setQty({ ...qty, [k]: Math.min(max, Math.max(0, Number(v) || 0)) })} />
                         </Field>
                         <Field label="Put back in">
                           <Select value={backTo[k] ?? i.warehouseId} onChange={(e) => setBackTo({ ...backTo, [k]: e.target.value })}>

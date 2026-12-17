@@ -112,7 +112,8 @@ export interface StockMove {
   productId: string;
   warehouseId: string;
   qty: number;
-  reason: "added" | "removed" | "sale" | "return" | "moved-in" | "moved-out";
+  /** adjusted = exact count set after a stock check. */
+  reason: "added" | "removed" | "sale" | "return" | "moved-in" | "moved-out" | "adjusted";
   by: string;
   note?: string;
 }

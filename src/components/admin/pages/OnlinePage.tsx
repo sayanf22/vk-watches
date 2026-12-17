@@ -18,13 +18,14 @@ import {
   type Session,
 } from "@/lib/admin/db";
 import { formatPhone } from "@/lib/settings";
-import { Badge, Button, Card, ConfirmButton, Empty, PageHeader, Segments, toast, useNow } from "../ui";
+import { Badge, Button, Card, ConfirmDialog, Empty, PageHeader, Segments, toast, useNow } from "../ui";
 
 export function OnlinePage() {
   const db = useDB();
   const me = useAdminSession();
   const now = useNow();
   const [tab, setTab] = useState<"customers" | "team">("customers");
+  const [askAll, setAskAll] = useState(false);
   if (!db || !me) return null;
   const live = db.sessions.filter((s) => isLive(s, now));
   const customers = live.filter((s) => s.kind === "customer");
@@ -38,19 +39,25 @@ export function OnlinePage() {
         description="Everyone signed in right now. Add time to a customer's session, or log anyone out straight away."
         actions={
           tab === "customers" && customers.length > 0 ? (
-            <ConfirmButton
-              variant="danger"
-              confirmText={`Log out all ${customers.length}?`}
-              onConfirm={() => {
-                const n = endSessions((s) => s.kind === "customer");
-                toast(`${n} customers logged out`);
-              }}
-            >
+            <Button variant="danger" onClick={() => setAskAll(true)}>
               <LogOut className="size-4" aria-hidden /> Log out all customers
-            </ConfirmButton>
+            </Button>
           ) : null
         }
       />
+      <ConfirmDialog
+        open={askAll}
+        title={`Log out all ${customers.length} customers?`}
+        confirmLabel="Yes, log out everyone"
+        tone="danger"
+        onClose={() => setAskAll(false)}
+        onConfirm={() => {
+          const n = endSessions((s) => s.kind === "customer");
+          toast(`${n} customers logged out`);
+        }}
+      >
+        <p className="text-sm text-slate">Every customer catalogue closes at once. Staff and accounts stay signed in.</p>
+      </ConfirmDialog>
       <Segments
         value={tab}
         onChange={setTab}
@@ -75,6 +82,9 @@ export function OnlinePage() {
 }
 
 function Row({ s, now, isMe }: { s: Session; now: number; isMe: boolean }) {
+  const [ask, setAsk] = useState<{ kind: "extend"; ms: number; label: string } | { kind: "logout" } | null>(null);
+  const longLabel = (ms: number) => (ms < 3_600_000 ? `${ms / 60_000} minutes` : ms === 3_600_000 ? "1 hour" : `${ms / 3_600_000} hours`);
+  const newEnd = ask?.kind === "extend" && s.expiresAt ? Math.max(now, s.expiresAt) + ask.ms : 0;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
       <span className="size-2.5 shrink-0 rounded-full bg-[#2f9d64]" aria-hidden />
@@ -108,28 +118,64 @@ function Row({ s, now, isMe }: { s: Session; now: number; isMe: boolean }) {
               key={x.ms}
               variant="secondary"
               size="sm"
-              aria-label={`Give ${s.name} ${x.label.replace("+", "")} more`}
-              onClick={() => {
-                extendSession(s.id, x.ms);
-                toast(`${s.name}: ${x.label.replace("+", "")} added`);
-              }}
+              aria-label={`Give ${s.name} ${longLabel(x.ms)} more`}
+              onClick={() => setAsk({ kind: "extend", ms: x.ms, label: longLabel(x.ms) })}
             >
               {x.label}
             </Button>
           ))}
         {!isMe && (
-          <Button
-            variant="danger"
-            size="sm"
-            onClick={() => {
-              endSession(s.id);
-              toast(`${s.name} logged out`);
-            }}
-          >
+          <Button variant="danger" size="sm" onClick={() => setAsk({ kind: "logout" })}>
             <LogOut className="size-4" aria-hidden /> Log out
           </Button>
         )}
       </span>
+
+      <ConfirmDialog
+        open={ask?.kind === "extend"}
+        title={ask?.kind === "extend" ? `Give ${s.name} ${ask.label} more?` : ""}
+        confirmLabel={ask?.kind === "extend" ? `Yes, add ${ask.label}` : ""}
+        onClose={() => setAsk(null)}
+        onConfirm={() => {
+          if (ask?.kind !== "extend") return;
+          extendSession(s.id, ask.ms);
+          toast(`${s.name}: ${ask.label} added`);
+        }}
+      >
+        {s.expiresAt && ask?.kind === "extend" && (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-2xl bg-paper p-3">
+                <p className="text-xs font-bold uppercase tracking-[0.1em] text-slate">Ends now at</p>
+                <p className="mt-1 text-xl font-extrabold text-slate line-through decoration-2">{fmtTime(s.expiresAt)}</p>
+              </div>
+              <div className="rounded-2xl bg-[#e6f6ee] p-3">
+                <p className="text-xs font-bold uppercase tracking-[0.1em] text-[#14532d]">Will end at</p>
+                <p className="mt-1 text-xl font-extrabold text-[#14532d]">{fmtTime(newEnd)}</p>
+              </div>
+            </div>
+            <p className="text-sm text-slate">Their timer updates straight away. They don&apos;t need to sign in again.</p>
+          </div>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={ask?.kind === "logout"}
+        title={`Log out ${s.name}?`}
+        confirmLabel="Yes, log out"
+        tone="danger"
+        onClose={() => setAsk(null)}
+        onConfirm={() => {
+          endSession(s.id);
+          toast(`${s.name} logged out`);
+        }}
+      >
+        <p className="text-sm text-slate">
+          {s.kind === "customer"
+            ? "Their catalogue closes at once. To come back they enter the code again and wait for your approval."
+            : "Their panel closes at once. They can sign in again, and you'll need to approve it."}
+        </p>
+      </ConfirmDialog>
     </li>
   );
 }
