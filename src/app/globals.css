@@ -85,7 +85,6 @@ em, i, cite, address, dfn, var { font-style: normal; }
 
 /* Dialogs: lock page scroll while open, animate in. */
 html:has(dialog[open]) { overflow: hidden; }
-.product-dialog[open] { animation: rise 320ms cubic-bezier(.2,.7,.2,1) both; }
 @keyframes sheet-up {
   from { transform: translateY(100%); }
   to { transform: none; }
@@ -105,6 +104,19 @@ html:has(dialog[open]) { overflow: hidden; }
 @media (min-width: 640px) {
   .list-dialog[open] { animation: list-in 320ms cubic-bezier(.2,.7,.2,1) both; }
 }
+
+/* Walkthrough player */
+.demo-cursor { transition: transform 780ms cubic-bezier(.45,.05,.25,1), opacity 300ms ease; will-change: transform; }
+.demo-ring { opacity: 0; transform: scale(.4); }
+.demo-tap .demo-ring { animation: demo-ring 520ms ease-out both; }
+@keyframes demo-ring { 0% { opacity: .9; transform: scale(.4); } 100% { opacity: 0; transform: scale(1.6); } }
+.demo-hot { box-shadow: 0 0 0 3px rgba(111,168,255,.55); transition: box-shadow 250ms ease, transform 160ms ease; }
+.demo-press { transform: scale(.95); }
+.demo-in { animation: rise 380ms cubic-bezier(.2,.7,.2,1) both; }
+.demo-pop { animation: demo-pop 420ms cubic-bezier(.2,.9,.3,1.2) both; }
+@keyframes demo-pop { from { opacity: 0; transform: scale(.92) translateY(6px); } to { opacity: 1; transform: none; } }
+.demo-fade { animation: demo-fade 300ms ease both; }
+@keyframes demo-fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* "How to use" guide animation */
 @keyframes guide-fill { from { width: 0; } to { width: 100%; } }
@@ -130,7 +142,7 @@ html:has(dialog[open]) { overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-sweep, .animate-rise, .animate-pulse-ring,
-  .product-dialog[open], .sheet-dialog[open], .admin-dialog[open], .drawer-dialog[open], .list-dialog[open],
-  .guide-row, .guide-finger, .guide-btn, .guide-btn-label, .guide-btn-tick { animation: none; }
-  .guide-btn-tick { opacity: 0; }
+  .sheet-dialog[open], .admin-dialog[open], .drawer-dialog[open], .list-dialog[open],
+  .demo-in, .demo-pop, .demo-fade, .demo-tap .demo-ring { animation: none; }
+  .demo-cursor { transition: opacity 200ms ease; }
 }

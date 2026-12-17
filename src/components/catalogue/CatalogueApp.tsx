@@ -109,7 +109,9 @@ export function CatalogueApp() {
   // Product window + phone back button. The address bar shows ?p=CODE so the link can be shared.
   // Opened from the grid = a history entry, so the phone back button closes it.
   const pushedRef = useRef(false);
-  const openProduct = useCallback((p: CatalogueProduct) => {
+  const originRef = useRef<DOMRect | null>(null);
+  const openProduct = useCallback((p: CatalogueProduct, from?: DOMRect) => {
+    originRef.current = from ?? null;
     const url = `/catalogue?p=${encodeURIComponent(p.code)}`;
     if (new URLSearchParams(window.location.search).get("p")) history.replaceState(null, "", url);
     else {
@@ -402,6 +404,7 @@ export function CatalogueApp() {
 
       <ProductDialog
         product={open}
+        originRef={originRef}
         similar={similar}
         customerName={viewer}
         inList={open ? list.has(open.id) : false}

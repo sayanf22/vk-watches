@@ -50,6 +50,7 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       <div
+        data-gallery-frame
         className="relative aspect-square w-full overflow-hidden rounded-[1.5rem] bg-ink-3"
         style={{ touchAction: "pan-y" }}
         onPointerDown={(e) => (startX.current = e.clientX)}

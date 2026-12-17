@@ -18,7 +18,7 @@ export function ProductCard({
 }: {
   product: CatalogueProduct;
   inList: boolean;
-  onOpen: (p: CatalogueProduct) => void;
+  onOpen: (p: CatalogueProduct, from?: DOMRect) => void;
   onToggleList: (p: CatalogueProduct) => void;
   eager?: boolean;
 }) {
@@ -37,11 +37,11 @@ export function ProductCard({
     >
       <button
         type="button"
-        onClick={() => onOpen(p)}
+        onClick={(e) => onOpen(p, e.currentTarget.querySelector("[data-card-photo]")?.getBoundingClientRect())}
         className="flex flex-1 flex-col text-left"
         aria-label={`${p.brand} ${p.name}${p.soldOut ? ", sold out" : ""}`}
       >
-        <div className="relative aspect-square w-full overflow-hidden">
+        <div data-card-photo className="relative aspect-square w-full overflow-hidden">
           <ProductPhoto
             photo={p.photos[0]}
             dim={p.soldOut}
