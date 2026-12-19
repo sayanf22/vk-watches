@@ -1,20 +1,10 @@
 /** Customer types. Each has its own access code and its own price view. */
 export type CustomerType = "wholesale" | "reseller" | "regular";
 
-export type AccessRequestStatus = "pending" | "approved" | "rejected" | "expired" | "cancelled";
-
-export interface AccessRequest {
-  id: string;
-  name: string;
-  mobile: string;
-  createdAt: number;
-  status: AccessRequestStatus;
-}
-
-/** What the browser keeps after approval. The real backend uses an httpOnly cookie instead. */
+/** What the browser knows about the signed-in customer. The real backend uses an httpOnly cookie instead. */
 export interface CustomerSession {
   name: string;
-  approvedAt: number;
+  startedAt: number;
   expiresAt: number;
 }
 
@@ -48,7 +38,10 @@ export interface CatalogueProduct {
   code: string;
   name: string;
   brand: string;
+  /** Main category (first of categories). */
   category: string;
+  /** Every category the watch is in, e.g. Men and Premium Range. */
+  categories: string[];
   price: number;
   soldOut: boolean;
   isNew: boolean;

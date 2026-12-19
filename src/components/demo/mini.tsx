@@ -17,8 +17,9 @@ import {
   Settings,
   Tags,
   Undo2,
-  UserCheck,
+  PiggyBank,
   Users,
+  UsersRound,
   Wallet,
   Warehouse,
   Watch,
@@ -37,7 +38,6 @@ export const IMG = {
 type Role = "super" | "staff" | "accounts";
 const NAV: { label: string; icon: LucideIcon; roles: Role[] }[] = [
   { label: "Home", icon: LayoutDashboard, roles: ["super", "staff", "accounts"] },
-  { label: "Approvals", icon: UserCheck, roles: ["super"] },
   { label: "Who's online", icon: Radio, roles: ["super"] },
   { label: "Access codes", icon: KeyRound, roles: ["super"] },
   { label: "Team logins", icon: Users, roles: ["super"] },
@@ -48,6 +48,8 @@ const NAV: { label: string; icon: LucideIcon; roles: Role[] }[] = [
   { label: "Warehouses", icon: Warehouse, roles: ["super", "staff"] },
   { label: "Categories & brands", icon: Tags, roles: ["super", "staff"] },
   { label: "Sales", icon: ReceiptIndianRupee, roles: ["super", "accounts"] },
+  { label: "Customers", icon: UsersRound, roles: ["super", "accounts"] },
+  { label: "Money Manager", icon: PiggyBank, roles: ["super", "accounts"] },
   { label: "Goods returns", icon: Undo2, roles: ["super", "accounts"] },
   { label: "Payment modes", icon: Wallet, roles: ["super", "accounts"] },
 ];

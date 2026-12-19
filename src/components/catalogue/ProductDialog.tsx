@@ -225,7 +225,7 @@ export function ProductDialog({
 
               {similar.length > 0 && (
                 <div data-rise>
-                  <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-mist">More in {p.category}</h3>
+                  <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-mist">More from {p.brand}</h3>
                   <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
                     {similar.map((sp) => (
                       <button

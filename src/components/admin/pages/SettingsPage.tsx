@@ -116,21 +116,11 @@ function PasswordForm() {
 }
 
 function DemoTools() {
-  const db = useDB()!;
   return (
     <Card className="border-dashed border-sky">
       <CardHeader title="Demo only" />
       <div className="flex flex-col gap-4 p-5">
-        <Toggle
-          checked={db.settings.autoApprove}
-          onChange={(v) =>
-            writeDB((d) => {
-              d.settings.autoApprove = v;
-            })
-          }
-          label="Approve everyone by itself after 5 seconds"
-          hint="Handy for trying the website alone. Not part of the real system."
-        />
+        <p className="text-sm text-slate">Sample data (customers, sales, expenses) is saved in this browser only. Reset brings back the starting sample.</p>
         <ConfirmButton
           variant="danger"
           confirmText="Tap again to reset everything"

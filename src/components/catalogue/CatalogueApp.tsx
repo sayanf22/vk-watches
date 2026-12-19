@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ChevronDown, CircleHelp, ListChecks, LogOut, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, CircleHelp, LayoutGrid, ListChecks, LogOut, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   customerEndReason,
   customerSessionId,
@@ -22,8 +22,6 @@ import { MAX_LIST, useList } from "@/lib/list";
 import type { Catalogue, CatalogueProduct, CustomerSession } from "@/lib/types";
 import { Monogram, Wordmark } from "@/components/brand/Logo";
 import { SiteFooter } from "@/components/SiteFooter";
-import { BrandMenu } from "./BrandMenu";
-import { FilterPanel } from "./FilterPanel";
 import { HowItWorksDialog } from "./HowItWorks";
 import { ListDrawer } from "./ListDrawer";
 import { ProductCard, ProductCardSkeleton } from "./ProductCard";
@@ -73,7 +71,7 @@ export function CatalogueApp() {
   const owner = session ? customerSessionId() : admin ? `admin-${admin.sessionId}` : null;
   const list = useList(owner);
 
-  // Nobody signed in (never approved, logged out by self or admin, or time ran out): back to the access page.
+  // Nobody signed in (never entered a code, logged out by self or admin, or time ran out): back to the access page.
   useEffect(() => {
     if (raw !== null || admin !== null) return;
     if (!readGateNotice()) {
@@ -107,7 +105,6 @@ export function CatalogueApp() {
   };
 
   // Product window + phone back button. The address bar shows ?p=CODE so the link can be shared.
-  // Opened from the grid = a history entry, so the phone back button closes it.
   const pushedRef = useRef(false);
   const originRef = useRef<DOMRect | null>(null);
   const openProduct = useCallback((p: CatalogueProduct, from?: DOMRect) => {
@@ -142,24 +139,34 @@ export function CatalogueApp() {
     else setToastMsg(`Your list is full (${MAX_LIST} watches)`);
   };
 
+  const brand = filters.brands[0] ?? null;
   const shown = useMemo(() => (catalogue ? applyFilters(catalogue.products, filters) : []), [catalogue, filters]);
   const similar = useMemo(() => {
     if (!open || !catalogue) return [];
     return applyFilters(
-      catalogue.products.filter((p) => p.category === open.category && p.id !== open.id),
+      catalogue.products.filter((p) => p.brand === open.brand && p.id !== open.id),
       EMPTY_FILTERS,
     ).slice(0, 4);
   }, [open, catalogue]);
-  const brandCounts = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const p of catalogue?.products ?? []) if (!filters.category || p.category === filters.category) c[p.brand] = (c[p.brand] ?? 0) + 1;
-    return c;
-  }, [catalogue, filters.category]);
-  const catCount = (c: string | null) => catalogue?.products.filter((p) => !c || p.category === c).length ?? 0;
 
-  const extraFilters = filters.brands.length + (filters.hideSoldOut ? 1 : 0);
-  const anyFilter = extraFilters > 0 || filters.category !== null || filters.q.trim() !== "";
+  // Brand tiles: cover photo of the brand's first available watch, and how many watches it has.
+  const brandTiles = useMemo(() => {
+    const out: { name: string; count: number; cover: string }[] = [];
+    for (const name of catalogue?.brands ?? []) {
+      const ps = catalogue!.products.filter((p) => p.brand === name);
+      const pick = ps.find((p) => !p.soldOut) ?? ps[0];
+      out.push({ name, count: ps.length, cover: pick.photos[0].src });
+    }
+    return out;
+  }, [catalogue]);
+  // Category counts follow the chosen brand.
+  const catCount = (c: string | null) =>
+    catalogue?.products.filter((p) => (!brand || p.brand === brand) && (!c || p.categories.includes(c))).length ?? 0;
+
+  const hasSheetFilters = filters.hideSoldOut || filters.sort !== "new";
+  const anyFilter = filters.brands.length > 0 || filters.category !== null || filters.q.trim() !== "" || filters.hideSoldOut;
   const listCount = list.items.filter((i) => catalogue?.products.some((p) => p.id === i.productId)).length;
+  const clearAll = () => setFilters({ ...EMPTY_FILTERS, sort: filters.sort });
 
   if (!viewer) return <div className="min-h-dvh bg-ink" />;
 
@@ -167,7 +174,7 @@ export function CatalogueApp() {
     <div className="flex min-h-dvh flex-col bg-ink">
       {preview && (
         <div className="bg-sky text-ink">
-          <div className="shell flex flex-wrap items-center justify-between gap-2 py-2 text-sm font-bold">
+          <div className="shell flex flex-wrap items-center justify-between gap-2 py-2 text-xs font-bold sm:text-sm">
             <span>Admin preview: you see all 3 prices inside each watch. Customers see only theirs.</span>
             <Link href="/vk-admin/home" className="inline-flex items-center gap-1.5 underline-offset-4 hover:underline">
               <ArrowLeft className="size-4" aria-hidden /> Back to panel
@@ -177,8 +184,8 @@ export function CatalogueApp() {
       )}
 
       <header className="sticky top-0 z-30 border-b border-line-dark bg-ink/95 backdrop-blur-md">
-        <div className="shell flex h-16 items-center justify-between gap-2 sm:h-[4.5rem]">
-          <Monogram className="w-11 sm:hidden" />
+        <div className="shell flex h-14 items-center justify-between gap-2 sm:h-[4.5rem]">
+          <Monogram className="w-10 sm:hidden" />
           <Wordmark className="hidden w-44 sm:block" />
           <div className="flex items-center gap-1.5 sm:gap-2">
             {session && <SessionTimer expiresAt={session.expiresAt} onExpire={expire} />}
@@ -186,21 +193,19 @@ export function CatalogueApp() {
               type="button"
               onClick={() => setHelpOpen(true)}
               aria-label="How it works"
-              className="flex size-10 items-center justify-center rounded-full text-mist transition-colors hover:bg-ink-3 hover:text-paper sm:size-11"
+              className="flex size-9 items-center justify-center rounded-full text-mist transition-colors hover:bg-ink-3 hover:text-paper sm:size-11"
             >
               <CircleHelp className="size-5" aria-hidden />
             </button>
             <button
               type="button"
               onClick={() => setListOpen(true)}
-              className="relative inline-flex h-10 items-center gap-2 rounded-full bg-paper px-3.5 text-sm font-bold text-ink transition-colors hover:bg-white sm:h-11 sm:px-4"
+              className="relative inline-flex h-9 items-center gap-1.5 rounded-full bg-paper px-3 text-sm font-bold text-ink transition-colors hover:bg-white sm:h-11 sm:gap-2 sm:px-4"
             >
-              <ListChecks className="size-4.5" aria-hidden />
+              <ListChecks className="size-4" aria-hidden />
               <span className="hidden sm:inline">My list</span>
               <span
-                className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[0.7rem] font-extrabold ${
-                  listCount ? "bg-sky text-ink" : "bg-ink/10 text-ink"
-                }`}
+                className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[0.7rem] font-extrabold ${listCount ? "bg-sky text-ink" : "bg-ink/10 text-ink"}`}
                 aria-label={`${listCount} in list`}
               >
                 {listCount}
@@ -210,7 +215,7 @@ export function CatalogueApp() {
               <button
                 type="button"
                 onClick={logout}
-                className="inline-flex h-10 items-center gap-2 rounded-full border border-line-dark px-3 text-sm font-bold text-paper transition-colors hover:border-mist/40 sm:h-11 sm:px-4"
+                className="inline-flex size-9 items-center justify-center gap-2 rounded-full border border-line-dark text-sm font-bold text-paper transition-colors hover:border-mist/40 md:w-auto md:px-4 sm:size-11"
               >
                 <LogOut className="size-4" aria-hidden />
                 <span className="hidden md:inline">Log out</span>
@@ -221,37 +226,57 @@ export function CatalogueApp() {
         </div>
       </header>
 
-      <main className={`shell flex-1 pt-7 sm:pt-10 ${listCount ? "pb-28" : "pb-12"}`}>
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <main className={`shell flex-1 pt-4 sm:pt-8 ${listCount ? "pb-24" : "pb-10"}`}>
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
           <div>
-            <p className="text-sm font-semibold text-mist">Welcome, {viewer}</p>
-            <h1 className="mt-1 font-display text-[1.65rem] leading-tight text-paper sm:text-4xl lg:text-[2.6rem]">
-              {filters.category ?? "The collection"}
-            </h1>
+            <p className="text-xs font-semibold text-mist sm:text-sm">Welcome, {viewer}</p>
+            <h1 className="mt-0.5 font-display text-[1.35rem] leading-tight text-paper sm:mt-1 sm:text-4xl lg:text-[2.5rem]">{brand ?? "The collection"}</h1>
           </div>
-          <p className="text-sm font-semibold text-mist" aria-live="polite">
-            {catalogue ? `${shown.length} ${shown.length === 1 ? "watch" : "watches"}` : "Loading…"}
+          <p className="text-xs font-semibold text-mist sm:text-sm" aria-live="polite">
+            {catalogue ? `${shown.length} ${shown.length === 1 ? "watch" : "watches"}${filters.category ? ` · ${filters.category}` : ""}` : "Loading…"}
           </p>
         </div>
 
-        {/* Category tabs */}
+        {/* Shop by brand */}
         {catalogue && (
-          <nav aria-label="Categories" className="-mx-5 mt-6 overflow-x-auto px-5 [scrollbar-width:none] sm:-mx-8 sm:px-8 lg:mx-0 lg:px-0">
-            <ul className="flex w-max gap-2">
+          <section aria-label="Shop by brand" className="mt-4 sm:mt-6">
+            <h2 className="mb-2 text-[0.68rem] font-bold uppercase tracking-[0.16em] text-slate sm:mb-3 sm:text-xs">Shop by brand</h2>
+            <div className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-8 sm:px-8 lg:mx-0 lg:px-0">
+              <ul className="flex w-max snap-x gap-2 sm:gap-3 lg:w-full lg:gap-4">
+                <BrandTile active={!brand} onClick={() => setFilters({ ...filters, brands: [] })} label="All brands" sub={`${catalogue.products.length} watches`} icon />
+                {brandTiles.map((b) => (
+                  <BrandTile
+                    key={b.name}
+                    active={brand === b.name}
+                    onClick={() => setFilters({ ...filters, brands: brand === b.name ? [] : [b.name] })}
+                    label={b.name}
+                    sub={`${b.count} ${b.count === 1 ? "watch" : "watches"}`}
+                    cover={b.cover}
+                  />
+                ))}
+              </ul>
+            </div>
+          </section>
+        )}
+
+        {/* Categories */}
+        {catalogue && (
+          <nav aria-label="Categories" className="-mx-4 mt-3 overflow-x-auto px-4 [scrollbar-width:none] sm:-mx-8 sm:mt-5 sm:px-8 lg:mx-0 lg:px-0">
+            <ul className="flex w-max gap-1.5 sm:gap-2">
               {[null, ...catalogue.categories].map((c) => {
                 const active = filters.category === c;
                 return (
                   <li key={c ?? "all"}>
                     <button
                       type="button"
-                      onClick={() => setFilters({ ...filters, category: c, brands: [] })}
+                      onClick={() => setFilters({ ...filters, category: c })}
                       aria-pressed={active}
-                      className={`inline-flex h-11 items-center gap-2 rounded-full border px-5 text-sm font-bold transition-colors ${
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[0.82rem] font-bold transition-colors sm:h-11 sm:gap-2 sm:px-5 sm:text-sm ${
                         active ? "border-paper bg-paper text-ink" : "border-line-dark bg-ink-2 text-paper hover:border-mist/40"
                       }`}
                     >
-                      {c ?? "All watches"}
-                      <span className={`text-xs ${active ? "text-slate" : "text-slate"}`}>{catCount(c)}</span>
+                      {c ?? "All"}
+                      <span className="text-xs text-slate">{catCount(c)}</span>
                     </button>
                   </li>
                 );
@@ -261,115 +286,80 @@ export function CatalogueApp() {
         )}
 
         {/* Toolbar */}
-        <div className="mt-4 flex gap-2">
+        <div className="mt-3 flex gap-2 sm:mt-4">
           <label className="relative min-w-0 flex-1">
             <span className="sr-only">Search watches</span>
-            <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-slate" aria-hidden />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 size-[1.1rem] -translate-y-1/2 text-slate" aria-hidden />
             <input
               type="search"
               value={filters.q}
               onChange={(e) => setFilters({ ...filters, q: e.target.value.slice(0, 60) })}
               placeholder="Search name or code"
-              className="h-12 w-full rounded-full border border-line-dark bg-ink-2 pl-12 pr-11 text-base text-paper placeholder:text-slate focus:border-sky focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+              className="h-10 w-full rounded-full border border-line-dark bg-ink-2 pl-10 pr-10 text-[0.95rem] text-paper placeholder:text-slate focus:border-sky focus:outline-none sm:h-12 sm:pl-12 sm:text-base [&::-webkit-search-cancel-button]:hidden"
             />
             {filters.q && (
               <button
                 type="button"
                 aria-label="Clear search"
                 onClick={() => setFilters({ ...filters, q: "" })}
-                className="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-mist hover:bg-ink-3 hover:text-paper"
+                className="absolute right-1.5 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-mist hover:bg-ink-3 hover:text-paper"
               >
                 <X className="size-4" aria-hidden />
               </button>
             )}
           </label>
-          {catalogue && (
-            <div className="hidden items-center gap-2 lg:flex">
-              <BrandMenu
-                brands={catalogue.brands.filter((b) => brandCounts[b])}
-                selected={filters.brands}
-                counts={brandCounts}
-                onChange={(brands) => setFilters({ ...filters, brands })}
-              />
-              <button
-                type="button"
-                role="switch"
-                aria-checked={filters.hideSoldOut}
-                onClick={() => setFilters({ ...filters, hideSoldOut: !filters.hideSoldOut })}
-                className={`inline-flex h-12 items-center gap-2.5 rounded-full border px-5 text-sm font-bold transition-colors ${
-                  filters.hideSoldOut ? "border-paper bg-paper text-ink" : "border-line-dark bg-ink-2 text-paper hover:border-mist/40"
-                }`}
-              >
-                <span className={`relative h-5 w-9 rounded-full transition-colors ${filters.hideSoldOut ? "bg-ink" : "bg-ink-3"}`}>
-                  <span
-                    className={`absolute top-0.5 size-4 rounded-full transition-transform ${
-                      filters.hideSoldOut ? "translate-x-4.5 bg-paper" : "translate-x-0.5 bg-mist"
-                    }`}
-                  />
-                </span>
-                In stock only
-              </button>
-              <SortSelect value={filters.sort} onChange={(sort) => setFilters({ ...filters, sort })} />
-            </div>
-          )}
+          <div className="hidden items-center gap-2 lg:flex">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={filters.hideSoldOut}
+              onClick={() => setFilters({ ...filters, hideSoldOut: !filters.hideSoldOut })}
+              className={`inline-flex h-12 items-center gap-2.5 rounded-full border px-5 text-sm font-bold transition-colors ${
+                filters.hideSoldOut ? "border-paper bg-paper text-ink" : "border-line-dark bg-ink-2 text-paper hover:border-mist/40"
+              }`}
+            >
+              <span className={`relative h-5 w-9 rounded-full transition-colors ${filters.hideSoldOut ? "bg-ink" : "bg-ink-3"}`}>
+                <span className={`absolute top-0.5 size-4 rounded-full transition-transform ${filters.hideSoldOut ? "translate-x-4.5 bg-paper" : "translate-x-0.5 bg-mist"}`} />
+              </span>
+              In stock only
+            </button>
+            <SortSelect value={filters.sort} onChange={(sort) => setFilters({ ...filters, sort })} />
+          </div>
           <button
             type="button"
             onClick={() => sheetRef.current?.showModal()}
-            className="relative inline-flex h-12 shrink-0 items-center gap-2 rounded-full border border-line-dark bg-ink-2 px-4 text-sm font-bold text-paper lg:hidden"
+            aria-label="Sort and filter"
+            className="relative inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-line-dark bg-ink-2 px-3.5 text-sm font-bold text-paper lg:hidden"
           >
             <SlidersHorizontal className="size-4" aria-hidden />
-            <span className="hidden min-[370px]:inline">Filters</span>
-            {extraFilters > 0 && (
-              <span className="flex size-5 items-center justify-center rounded-full bg-sky text-[0.7rem] font-extrabold text-ink">
-                {extraFilters}
-              </span>
-            )}
+            {hasSheetFilters && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-sky" />}
           </button>
         </div>
 
         {(filters.brands.length > 0 || filters.hideSoldOut || filters.q) && (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 sm:gap-2">
             {filters.q && <Chip onRemove={() => setFilters({ ...filters, q: "" })}>{`“${filters.q}”`}</Chip>}
-            {filters.brands.map((b) => (
-              <Chip key={b} onRemove={() => setFilters({ ...filters, brands: filters.brands.filter((x) => x !== b) })}>
-                {b}
-              </Chip>
-            ))}
+            {brand && <Chip onRemove={() => setFilters({ ...filters, brands: [] })}>{brand}</Chip>}
             {filters.hideSoldOut && <Chip onRemove={() => setFilters({ ...filters, hideSoldOut: false })}>In stock only</Chip>}
-            <button
-              type="button"
-              onClick={() => setFilters({ ...EMPTY_FILTERS, sort: filters.sort, category: filters.category })}
-              className="px-2 text-sm font-bold text-sky hover:underline"
-            >
+            <button type="button" onClick={clearAll} className="px-2 text-sm font-bold text-sky hover:underline">
               Clear all
             </button>
           </div>
         )}
 
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5 xl:gap-5">
+        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:mt-6 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5 xl:gap-5">
           {!catalogue && Array.from({ length: 10 }).map((_, i) => <ProductCardSkeleton key={i} />)}
           {shown.map((p, i) => (
-            <ProductCard
-              key={p.id}
-              product={p}
-              inList={list.has(p.id)}
-              onOpen={openProduct}
-              onToggleList={toggleList}
-              eager={i < 10}
-            />
+            <ProductCard key={p.id} product={p} inList={list.has(p.id)} onOpen={openProduct} onToggleList={toggleList} eager={i < 10} />
           ))}
         </div>
 
         {catalogue && shown.length === 0 && (
-          <div className="mt-2 rounded-[1.5rem] border border-line-dark bg-ink-2 px-6 py-14 text-center">
-            <p className="text-lg font-bold text-paper">No watches match</p>
-            <p className="mt-1 text-sm text-mist">Try another search or clear the filters.</p>
+          <div className="mt-2 rounded-[1.25rem] border border-line-dark bg-ink-2 px-6 py-12 text-center">
+            <p className="text-lg font-bold text-paper">No watches here yet</p>
+            <p className="mt-1 text-sm text-mist">Try another brand or category, or clear the filters.</p>
             {anyFilter && (
-              <button
-                type="button"
-                onClick={() => setFilters({ ...EMPTY_FILTERS, sort: filters.sort })}
-                className="mt-5 rounded-full bg-paper px-5 py-3 text-sm font-bold text-ink"
-              >
+              <button type="button" onClick={clearAll} className="mt-5 rounded-full bg-paper px-5 py-3 text-sm font-bold text-ink">
                 Clear filters
               </button>
             )}
@@ -381,13 +371,13 @@ export function CatalogueApp() {
 
       {/* Floating list bar */}
       {listCount > 0 && !listOpen && !open && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-4">
+        <div className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-4 sm:bottom-4">
           <button
             type="button"
             onClick={() => setListOpen(true)}
-            className="animate-rise pointer-events-auto inline-flex h-14 items-center gap-3 whitespace-nowrap rounded-full bg-paper pl-2 pr-6 text-[0.95rem] font-bold text-ink shadow-[0_18px_50px_-12px_rgba(0,0,0,0.8)] sm:text-base"
+            className="animate-rise pointer-events-auto inline-flex h-12 items-center gap-2.5 whitespace-nowrap rounded-full bg-paper pl-1.5 pr-5 text-[0.9rem] font-bold text-ink shadow-[0_18px_50px_-12px_rgba(0,0,0,0.8)] sm:h-14 sm:gap-3 sm:text-base"
           >
-            <span className="flex size-10 items-center justify-center rounded-full bg-ink text-paper">{listCount}</span>
+            <span className="flex size-9 items-center justify-center rounded-full bg-ink text-paper sm:size-10">{listCount}</span>
             <span className="hidden sm:inline">{listCount === 1 ? "watch" : "watches"} in your list</span>
             <span className="sm:hidden">in your list</span>
             <span className="text-slate">·</span>
@@ -397,8 +387,8 @@ export function CatalogueApp() {
       )}
 
       {toastMsg && (
-        <div className="pointer-events-none fixed inset-x-0 top-20 z-[60] flex justify-center px-4" aria-live="polite">
-          <span className="animate-rise rounded-full bg-sky px-5 py-2.5 text-sm font-bold text-ink shadow-lg">{toastMsg}</span>
+        <div className="pointer-events-none fixed inset-x-0 top-16 z-[60] flex justify-center px-4 sm:top-20" aria-live="polite">
+          <span className="animate-rise rounded-full bg-sky px-4 py-2 text-sm font-bold text-ink shadow-lg">{toastMsg}</span>
         </div>
       )}
 
@@ -438,60 +428,98 @@ export function CatalogueApp() {
 
       <HowItWorksDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
-      {/* Phone and tablet filter sheet */}
+      {/* Phone and tablet: sort + stock sheet */}
       <dialog
         ref={sheetRef}
         onClick={(e) => e.target === sheetRef.current && sheetRef.current?.close()}
-        aria-label="Filters"
-        className="sheet-dialog mb-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-hidden rounded-t-[2rem] border-t border-line-dark bg-ink-2 p-0 text-paper backdrop:bg-black/70 sm:mx-auto sm:max-w-xl"
+        aria-label="Sort and filter"
+        className="sheet-dialog mb-0 mt-auto max-h-[80dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] border-t border-line-dark bg-ink-2 p-0 text-paper backdrop:bg-black/70 sm:mx-auto sm:max-w-xl"
       >
-        {catalogue && (
-          <div className="flex max-h-[88dvh] flex-col">
-            <div className="flex items-center justify-between px-5 pb-2 pt-5">
-              <h2 className="text-lg font-extrabold">Filters</h2>
-              <button
-                type="button"
-                aria-label="Close filters"
-                onClick={() => sheetRef.current?.close()}
-                className="flex size-10 items-center justify-center rounded-full bg-ink-3"
-              >
-                <X className="size-5" aria-hidden />
-              </button>
-            </div>
-            <div className="overflow-y-auto px-2 pb-4">
-              <div className="px-3 pb-6 pt-2">
-                <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-slate">Sort by</h3>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {SORTS.map((s) => (
-                    <button
-                      key={s.key}
-                      type="button"
-                      aria-pressed={filters.sort === s.key}
-                      onClick={() => setFilters({ ...filters, sort: s.key })}
-                      className={`rounded-full border px-4 py-2 text-sm font-bold ${
-                        filters.sort === s.key ? "border-paper bg-paper text-ink" : "border-line-dark text-paper"
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <FilterPanel catalogue={catalogue} filters={filters} onChange={setFilters} showCategories={false} />
-            </div>
-            <div className="border-t border-line-dark p-4">
-              <button
-                type="button"
-                onClick={() => sheetRef.current?.close()}
-                className="w-full rounded-full bg-paper px-6 py-4 text-base font-bold text-ink"
-              >
-                Show {shown.length} {shown.length === 1 ? "watch" : "watches"}
-              </button>
-            </div>
+        <div className="flex max-h-[80dvh] flex-col">
+          <div className="flex items-center justify-between px-5 pb-1 pt-4">
+            <h2 className="text-base font-extrabold">Sort and filter</h2>
+            <button type="button" aria-label="Close" onClick={() => sheetRef.current?.close()} className="flex size-9 items-center justify-center rounded-full bg-ink-3">
+              <X className="size-4" aria-hidden />
+            </button>
           </div>
-        )}
+          <div className="overflow-y-auto px-5 pb-4 pt-2">
+            <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-slate">Sort by</h3>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {SORTS.map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  aria-pressed={filters.sort === s.key}
+                  onClick={() => setFilters({ ...filters, sort: s.key })}
+                  className={`rounded-full border px-3.5 py-2 text-sm font-bold ${filters.sort === s.key ? "border-paper bg-paper text-ink" : "border-line-dark text-paper"}`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={filters.hideSoldOut}
+              onClick={() => setFilters({ ...filters, hideSoldOut: !filters.hideSoldOut })}
+              className="mt-5 flex w-full items-center justify-between rounded-2xl bg-ink px-4 py-3 text-left text-sm font-bold"
+            >
+              In stock only
+              <span className={`relative h-6 w-11 rounded-full transition-colors ${filters.hideSoldOut ? "bg-sky" : "bg-ink-3"}`}>
+                <span className={`absolute top-1 size-4 rounded-full bg-paper transition-transform ${filters.hideSoldOut ? "translate-x-6" : "translate-x-1"}`} />
+              </span>
+            </button>
+          </div>
+          <div className="border-t border-line-dark p-3">
+            <button type="button" onClick={() => sheetRef.current?.close()} className="h-12 w-full rounded-full bg-paper text-base font-bold text-ink">
+              Show {shown.length} {shown.length === 1 ? "watch" : "watches"}
+            </button>
+          </div>
+        </div>
       </dialog>
     </div>
+  );
+}
+
+function BrandTile({
+  label,
+  sub,
+  cover,
+  icon,
+  active,
+  onClick,
+}: {
+  label: string;
+  sub: string;
+  cover?: string;
+  icon?: boolean;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <li className="snap-start lg:min-w-0 lg:flex-1">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={active}
+        className={`group flex w-[8.25rem] items-center gap-2.5 rounded-2xl border p-1.5 pr-3 text-left transition-colors sm:w-48 sm:gap-3 sm:p-2 sm:pr-4 lg:w-full ${
+          active ? "border-sky bg-sky/10" : "border-line-dark bg-ink-2 hover:border-mist/40"
+        }`}
+      >
+        <span className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-ink-3 sm:size-14">
+          {cover ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={cover} alt="" className="size-full object-cover transition-transform duration-500 group-hover:scale-110" draggable={false} />
+          ) : icon ? (
+            <LayoutGrid className="size-5 text-mist" aria-hidden />
+          ) : null}
+        </span>
+        <span className="min-w-0">
+          <span className={`block truncate text-[0.85rem] font-extrabold sm:text-base ${active ? "text-sky" : "text-paper"}`}>{label}</span>
+          <span className="block truncate text-[0.7rem] font-semibold text-mist sm:text-xs">{sub}</span>
+        </span>
+      </button>
+    </li>
   );
 }
 
@@ -517,7 +545,7 @@ function SortSelect({ value, onChange }: { value: SortKey; onChange: (v: SortKey
 
 function Chip({ children, onRemove }: { children: string; onRemove: () => void }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-line-dark bg-ink-2 py-1 pl-3.5 pr-1 text-sm font-semibold text-paper">
+    <span className="inline-flex items-center gap-1 rounded-full border border-line-dark bg-ink-2 py-0.5 pl-3 pr-0.5 text-[0.82rem] font-semibold text-paper sm:py-1 sm:text-sm">
       {children}
       <button
         type="button"

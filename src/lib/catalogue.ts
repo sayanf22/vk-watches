@@ -8,7 +8,7 @@
  * reseller's browser never receives wholesale prices or stock counts.
  */
 import { mockPriceView } from "./access";
-import { nameOf, readDB, totalStock } from "./admin/db";
+import { CORE_CATEGORIES, nameOf, readDB, totalStock } from "./admin/db";
 import type { Catalogue, CatalogueProduct } from "./types";
 
 const NEW_FOR_DAYS = 7;
@@ -32,7 +32,8 @@ export function buildCatalogue(preview = false): Catalogue {
         code: p.code,
         name: p.name,
         brand,
-        category: nameOf(db.categories, p.categoryId),
+        category: nameOf(db.categories, p.categoryIds[0] ?? ""),
+        categories: p.categoryIds.map((id) => nameOf(db.categories, id)),
         price: p.prices[view],
         soldOut: totalStock(p) <= 0,
         isNew: now - p.createdAt <= NEW_FOR_DAYS * 86_400_000,
@@ -45,11 +46,14 @@ export function buildCatalogue(preview = false): Catalogue {
         })),
       };
     });
-  const used = (key: "brand" | "category") => new Set(products.map((p) => p[key]));
-  const usedCats = used("category");
-  const usedBrands = used("brand");
+  const usedCats = new Set(products.flatMap((p) => p.categories));
+  const usedBrands = new Set(products.map((p) => p.brand));
+  // Unisex, Men, Women and Premium Range always show, in that order. Other categories show once a watch uses them.
+  const names = db.categories.map((c) => c.name);
+  const core = CORE_CATEGORIES.filter((n) => names.includes(n));
+  const others = names.filter((n) => !CORE_CATEGORIES.includes(n) && usedCats.has(n));
   return {
-    categories: db.categories.map((c) => c.name).filter((n) => usedCats.has(n)),
+    categories: [...core, ...others],
     brands: db.brands.map((b) => b.name).filter((n) => usedBrands.has(n)).sort(),
     products,
   };
@@ -80,7 +84,7 @@ export function applyFilters(products: CatalogueProduct[], f: Filters): Catalogu
   const q = f.q.trim().toLowerCase();
   const list = products.filter(
     (p) =>
-      (!f.category || p.category === f.category) &&
+      (!f.category || p.categories.includes(f.category)) &&
       (f.brands.length === 0 || f.brands.includes(p.brand)) &&
       (!f.hideSoldOut || !p.soldOut) &&
       (!q || `${p.brand} ${p.name} ${p.code} ${p.category}`.toLowerCase().includes(q)),

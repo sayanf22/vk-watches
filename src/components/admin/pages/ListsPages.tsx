@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { uid, useDB, writeDB, type DB } from "@/lib/admin/db";
-import { Badge, Button, Card, CardHeader, ConfirmButton, Empty, Field, Input, Modal, PageHeader, Toggle, toast } from "../ui";
+import { Badge, Button, Card, CardHeader, ConfirmButton, Empty, Field, Input, Modal, PageHeader, Select, Toggle, toast } from "../ui";
 
 /* ---------- warehouses ---------- */
 
@@ -133,7 +133,7 @@ export function CategoriesPage() {
     <div className="flex flex-col gap-6">
       <PageHeader title="Categories & brands" description="Customers filter the catalogue by these. Only ones with products show to customers." />
       <div className="grid gap-6 lg:grid-cols-2">
-        <NamedList db={db} listKey="categories" title="Categories" placeholder="e.g. Couple watches" usedBy={(id) => db.products.filter((p) => p.categoryId === id).length} />
+        <NamedList db={db} listKey="categories" title="Categories" placeholder="e.g. Couple watches" usedBy={(id) => db.products.filter((p) => p.categoryIds.includes(id)).length} />
         <NamedList db={db} listKey="brands" title="Brands" placeholder="e.g. Titan" usedBy={(id) => db.products.filter((p) => p.brandId === id).length} />
       </div>
     </div>
@@ -285,36 +285,47 @@ function RenameModal({
 export function PaymentModesPage() {
   const db = useDB();
   const [name, setName] = useState("");
+  const [acc, setAcc] = useState("");
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
   if (!db) return null;
+  const accounts = db.accounts.filter((a) => a.active);
   const used = (id: string) => db.sales.some((s) => s.paymentModeId === id) || db.returns.some((r) => r.refundModeId === id);
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title="Payment modes" description="How customers pay. Turned-off modes stay in old records but can't be picked for new sales." />
-      <Card className="max-w-2xl">
+    <div className="flex flex-col gap-4 sm:gap-6">
+      <PageHeader
+        title="Payment modes"
+        description="How customers pay. Each mode pays into a Money Manager account, so a paid sale lands in the right account. Turned-off modes stay in old records but can't be picked for new sales."
+      />
+      <Card className="max-w-3xl">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             const n = name.trim();
-            if (n.length < 2) return;
+            if (n.length < 2 || !acc) return;
             if (db.paymentModes.some((m) => m.name.toLowerCase() === n.toLowerCase())) return toast(`${n} is already there`, "bad");
             writeDB((d) => {
-              d.paymentModes.push({ id: uid(), name: n, active: true });
+              d.paymentModes.push({ id: uid(), name: n, active: true, accountId: acc });
             });
             setName("");
             toast(`${n} added`);
           }}
-          className="flex gap-2 border-b border-line p-4"
+          className="grid gap-2 border-b border-line p-3 sm:grid-cols-[1fr_1fr_auto] sm:p-4"
         >
-          <Input value={name} onChange={(e) => setName(e.target.value.slice(0, 30))} placeholder="e.g. Cheque" aria-label="New payment mode" />
-          <Button type="submit" disabled={name.trim().length < 2} className="h-12">
+          <Input value={name} onChange={(e) => setName(e.target.value.slice(0, 30))} placeholder="New mode, e.g. Cheque" aria-label="New payment mode" />
+          <Select value={acc} onChange={(e) => setAcc(e.target.value)} aria-label="Pays into">
+            <option value="">Pays into…</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </Select>
+          <Button type="submit" disabled={name.trim().length < 2 || !acc} className="h-12">
             <Plus className="size-4" aria-hidden /> Add
           </Button>
         </form>
         <ul className="divide-y divide-line">
           {db.paymentModes.map((m) => (
-            <li key={m.id} className="flex items-center gap-3 px-5 py-2">
-              <span className="flex-1">
+            <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-5">
+              <span className="min-w-[8rem] flex-1">
                 <Toggle
                   checked={m.active}
                   onChange={(v) =>
@@ -326,12 +337,30 @@ export function PaymentModesPage() {
                   hint={m.active ? "On" : "Off"}
                 />
               </span>
+              <span className="w-full sm:w-52">
+                <Select
+                  value={m.accountId ?? ""}
+                  aria-label={`${m.name} pays into`}
+                  onChange={(e) =>
+                    writeDB((d) => {
+                      d.paymentModes.find((x) => x.id === m.id)!.accountId = e.target.value || null;
+                    })
+                  }
+                  className="[&_select]:h-10 [&_select]:text-sm"
+                >
+                  <option value="">No account</option>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name}</option>
+                  ))}
+                </Select>
+              </span>
               <Button size="sm" variant="ghost" aria-label={`Edit ${m.name}`} onClick={() => setEdit(m)}>
                 <Pencil className="size-4" aria-hidden />
               </Button>
             </li>
           ))}
         </ul>
+        <p className="border-t border-line px-4 py-3 text-xs font-semibold text-slate">A mode with no account can&apos;t be used for a Paid sale.</p>
       </Card>
       {edit && (
         <RenameModal
@@ -355,4 +384,3 @@ export function PaymentModesPage() {
     </div>
   );
 }
-

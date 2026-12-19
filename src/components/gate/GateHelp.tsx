@@ -6,8 +6,8 @@ import { HowItWorksDialog } from "@/components/catalogue/HowItWorks";
 
 const STEPS = [
   { icon: KeyRound, title: "Enter your code", text: "The access code VK Watches gave you." },
-  { icon: UserCheck, title: "Wait for approval", text: "Add name and mobile. Approval takes a few seconds, up to 2 minutes." },
-  { icon: ListPlus, title: "Browse and pick", text: "Add watches to your list, quantity optional." },
+  { icon: UserCheck, title: "Add your details", text: "Name and mobile number. You're in straight away." },
+  { icon: ListPlus, title: "Browse and pick", text: "Shop by brand, add watches to your list, quantity optional." },
   { icon: MessageCircle, title: "Send on WhatsApp", text: "One tap sends names, codes, prices and links." },
 ];
 

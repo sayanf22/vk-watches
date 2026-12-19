@@ -20,7 +20,7 @@ export function TeamPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Team logins"
-        description="Logins for staff and accounts. Staff manage products and stock; accounts record sales and returns. Their sign-ins never expire, but each one needs your approval."
+        description="Logins for staff and accounts. Staff manage products and stock; accounts record sales and returns. They stay signed in until they log out, or you log them out in Who's online."
         actions={
           <Button onClick={() => setEditing("new")}>
             <Plus className="size-4" aria-hidden /> Add login

@@ -1,20 +1,19 @@
 /**
- * Customer access flow: code -> name & mobile -> Super Admin approval -> catalogue.
+ * Customer access: code -> name & mobile -> catalogue. No approval step.
  *
- * FRONTEND PHASE: runs on the demo database (src/lib/admin/db.ts), so a request
- * sent here shows up in the Super Admin's Approvals screen in another tab.
+ * FRONTEND PHASE: runs on the demo database (src/lib/admin/db.ts). A visit is
+ * saved as a customer profile (reused when the mobile number already exists) and
+ * shows in Customers and Who's online in the admin panel.
  * BACKEND PHASE: each function becomes a Worker API call:
  *  - codes are checked on the server (rate limited), never shipped to the browser
- *  - approval is pushed live from a Durable Object
  *  - the session is an httpOnly cookie that expires after 2 hours
  */
-import { endSession, housekeep, isLive, readDB, REQUEST_WAIT_MS, subscribeDB, uid, writeDB } from "./admin/db";
-import type { AccessRequest, AccessRequestStatus, CustomerSession, CustomerType } from "./types";
+import { CUSTOMER_SESSION_MS, endSession, isLive, readDB, subscribeDB, uid, writeDB, type Session } from "./admin/db";
+import { isValidMobile as validMobile, upsertAccessCustomer } from "./admin/customers";
+import type { CustomerSession, CustomerType } from "./types";
 
 export const SESSION_HOURS = 2;
-export const REQUEST_WAIT_MINUTES = REQUEST_WAIT_MS / 60_000;
 
-const REQ_KEY = "vk.access.request";
 const SESSION_KEY = "vk.access.session";
 const FAIL_KEY = "vk.access.fails";
 const NOTICE_KEY = "vk.notice";
@@ -37,7 +36,7 @@ export type CodeCheck =
   | { ok: false; reason: "invalid" | "locked"; retryInSeconds?: number };
 
 export async function checkAccessCode(code: string): Promise<CodeCheck> {
-  await wait(400);
+  await wait(350);
   const fails = JSON.parse(sessionStorage.getItem(FAIL_KEY) ?? '{"n":0,"until":0}') as { n: number; until: number };
   if (fails.until > Date.now()) {
     return { ok: false, reason: "locked", retryInSeconds: Math.ceil((fails.until - Date.now()) / 1000) };
@@ -52,60 +51,38 @@ export async function checkAccessCode(code: string): Promise<CodeCheck> {
   return until ? { ok: false, reason: "locked", retryInSeconds: 60 } : { ok: false, reason: "invalid" };
 }
 
-export function isValidMobile(mobile: string): boolean {
-  return /^[6-9]\d{9}$/.test(mobile);
-}
+export const isValidMobile = validMobile;
 
-export async function sendAccessRequest(input: { code: string; name: string; mobile: string }): Promise<AccessRequest> {
-  await wait(500);
-  const type = typeForCode(input.code) ?? "regular";
-  const req: AccessRequest = {
-    id: uid(),
-    name: input.name.trim(),
-    mobile: input.mobile,
-    createdAt: Date.now(),
-    status: "pending",
-  };
+/** Valid code + name + mobile = in. Creates (or reuses) the customer profile and starts a 2-hour session. */
+export async function enterCatalogue(input: { code: string; name: string; mobile: string }): Promise<{ ok: true; name: string; expiresAt: number } | { ok: false; error: string }> {
+  await wait(300);
+  const type = typeForCode(input.code);
+  if (!type) return { ok: false, error: "That code isn't valid any more. Enter it again." };
+  if (!validMobile(input.mobile)) return { ok: false, error: "Enter a valid 10-digit mobile number." };
+  if (input.name.trim().length < 2) return { ok: false, error: "Enter your full name." };
+  const now = Date.now();
+  const session: Session = { id: uid(), kind: "customer", name: input.name.trim(), mobile: input.mobile, customerType: type, startedAt: now, expiresAt: now + CUSTOMER_SESSION_MS };
   writeDB((d) => {
-    // One waiting request per mobile number.
-    for (const r of d.requests) {
-      if (r.kind === "customer" && r.mobile === req.mobile && r.status === "pending") r.status = "cancelled";
+    const c = upsertAccessCustomer(d, { name: input.name, mobile: input.mobile, type }, now);
+    session.customerId = c.id;
+    session.name = c.name;
+    // One live session per customer: a new entry replaces the old one.
+    for (const s of d.sessions) if (s.kind === "customer" && s.customerId === c.id && !s.endedAt) {
+      s.endedAt = now;
+      s.endReason = "logout";
     }
-    d.requests.unshift({ ...req, kind: "customer", customerType: type });
+    d.sessions.unshift(session);
   });
-  sessionStorage.setItem(REQ_KEY, req.id);
-  return req;
-}
-
-export async function getRequestStatus(id: string): Promise<AccessRequestStatus> {
-  housekeep();
-  const r = readDB().requests.find((x) => x.id === id);
-  if (!r) return "cancelled";
-  if (r.status === "approved" && r.sessionId) {
-    sessionStorage.setItem(SESSION_KEY, r.sessionId);
-    sessionStorage.removeItem(REQ_KEY);
-    window.dispatchEvent(new Event(SESSION_EVENT));
-  }
-  return r.status;
-}
-
-export async function cancelAccessRequest(): Promise<void> {
-  const id = sessionStorage.getItem(REQ_KEY);
-  sessionStorage.removeItem(REQ_KEY);
-  if (!id) return;
-  writeDB((d) => {
-    const r = d.requests.find((x) => x.id === id);
-    if (!r || r.status !== "pending") return false;
-    r.status = "cancelled";
-    r.decidedAt = Date.now();
-  });
+  sessionStorage.setItem(SESSION_KEY, session.id);
+  window.dispatchEvent(new Event(SESSION_EVENT));
+  return { ok: true, name: session.name, expiresAt: session.expiresAt! };
 }
 
 export function customerSessionId(): string | null {
   return sessionStorage.getItem(SESSION_KEY);
 }
 
-/* Where to go after approval (a product link opened before signing in). */
+/* Where to go after entering (a product link opened before signing in). */
 const NEXT_KEY = "vk.next";
 export function rememberNext(path: string): void {
   if (path.startsWith("/catalogue")) sessionStorage.setItem(NEXT_KEY, path);
@@ -126,7 +103,7 @@ export function getCustomerSession(): CustomerSession | null {
   if (typeof window === "undefined") return null;
   const s = currentSession();
   if (!s || !isLive(s)) return null;
-  return { name: s.name, approvedAt: s.startedAt, expiresAt: s.expiresAt ?? 0 };
+  return { name: s.name, startedAt: s.startedAt, expiresAt: s.expiresAt ?? 0 };
 }
 
 /** Why the last session ended, so the access page can explain it. */

@@ -172,8 +172,8 @@ function Row({ s, now, isMe }: { s: Session; now: number; isMe: boolean }) {
       >
         <p className="text-sm text-slate">
           {s.kind === "customer"
-            ? "Their catalogue closes at once. To come back they enter the code again and wait for your approval."
-            : "Their panel closes at once. They can sign in again, and you'll need to approve it."}
+            ? "Their catalogue closes at once. To come back they enter the access code again."
+            : "Their panel closes at once. They can sign in again with their password."}
         </p>
       </ConfirmDialog>
     </li>

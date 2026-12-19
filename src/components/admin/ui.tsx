@@ -195,10 +195,10 @@ export function Stat({
     tone === "dark" ? "bg-ink text-paper border-ink" : tone === "accent" ? "bg-sky text-ink border-sky" : "bg-white text-ink border-line";
   const sub = tone === "dark" ? "text-mist" : tone === "accent" ? "text-ink/70" : "text-slate";
   return (
-    <div className={`rounded-[1.5rem] border p-5 ${box}`}>
-      <p className={`text-xs font-bold uppercase tracking-[0.12em] ${sub}`}>{label}</p>
-      <p className="mt-2 text-3xl font-extrabold tracking-tight">{value}</p>
-      {hint && <p className={`mt-1 text-sm font-semibold ${sub}`}>{hint}</p>}
+    <div className={`min-w-0 rounded-[1.25rem] border p-3.5 sm:rounded-[1.5rem] sm:p-5 ${box}`}>
+      <p className={`text-[0.7rem] font-bold uppercase tracking-[0.1em] sm:text-xs sm:tracking-[0.12em] ${sub}`}>{label}</p>
+      <p className="mt-1 whitespace-nowrap text-xl font-extrabold tracking-tight sm:mt-2 sm:text-3xl">{value}</p>
+      {hint && <p className={`mt-0.5 truncate text-xs font-semibold sm:mt-1 sm:text-sm ${sub}`}>{hint}</p>}
     </div>
   );
 }
@@ -386,13 +386,16 @@ export function Modal({
   children,
   footer,
   size = "md",
+  flush = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  size?: "md" | "lg";
+  size?: "md" | "lg" | "full";
+  /** No padding around the body, so the content can scroll in its own panes. */
+  flush?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -401,37 +404,37 @@ export function Modal({
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
+  const full = size === "full";
   return (
     <dialog
       ref={ref}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
       aria-label={title}
-      className={`admin-dialog m-0 mt-auto max-h-[94dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] bg-white p-0 text-ink backdrop:bg-ink/60 sm:m-auto sm:w-[calc(100%-2rem)] sm:rounded-[1.75rem] ${
-        size === "lg" ? "sm:max-w-3xl" : "sm:max-w-lg"
-      }`}
+      className={`admin-dialog m-0 mt-auto w-full max-w-none overflow-hidden bg-white p-0 text-ink backdrop:bg-ink/60 sm:m-auto sm:w-[calc(100%-2rem)] sm:rounded-[1.75rem] ${
+        full ? "h-dvh max-h-none sm:h-[92dvh] sm:max-w-6xl" : "max-h-[94dvh] rounded-t-[1.5rem] sm:rounded-t-[1.75rem]"
+      } ${size === "lg" ? "sm:max-w-3xl" : size === "md" ? "sm:max-w-lg" : ""}`}
     >
       {open && (
-        <div className="flex max-h-[94dvh] flex-col">
-          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
-            <h2 className="text-lg font-extrabold">{title}</h2>
+        <div className={`flex flex-col ${full ? "h-full" : "max-h-[94dvh]"}`}>
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5 sm:py-4">
+            <h2 className="min-w-0 truncate text-base font-extrabold sm:text-lg">{title}</h2>
             <button
               type="button"
               aria-label="Close"
               onClick={onClose}
-              className="flex size-10 items-center justify-center rounded-full bg-paper text-ink hover:bg-line"
+              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-paper text-ink hover:bg-line sm:size-10"
             >
               <X className="size-5" aria-hidden />
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>
-          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-4">{footer}</div>}
+          <div className={`min-h-0 flex-1 ${flush ? "overflow-hidden" : "overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 sm:py-5"}`}>{children}</div>
+          {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3 sm:px-5 sm:py-4">{footer}</div>}
         </div>
       )}
     </dialog>
   );
 }
-
 /* ---------- toast ---------- */
 
 const TOAST = "vk:toast";

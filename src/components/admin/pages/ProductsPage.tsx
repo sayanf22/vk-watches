@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, ImagePlus, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ImagePlus, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { useAdminSession, byLine } from "@/lib/admin/auth";
 import { nameOf, StorageFullError, totalStock, uid, useDB, writeDB, type Product } from "@/lib/admin/db";
 import { formatPrice } from "@/lib/catalogue";
@@ -39,7 +39,7 @@ export function ProductsPage() {
     if (!db) return [];
     const s = q.trim().toLowerCase();
     return [...db.products]
-      .filter((p) => !cat || p.categoryId === cat)
+      .filter((p) => !cat || p.categoryIds.includes(cat))
       .filter((p) => !s || `${p.name} ${p.code} ${nameOf(db.brands, p.brandId)}`.toLowerCase().includes(s))
       .sort((a, b) => b.createdAt - a.createdAt);
   }, [db, q, cat]);
@@ -81,7 +81,7 @@ export function ProductsPage() {
                   <span className="text-xs font-bold uppercase tracking-[0.12em] text-slate">{nameOf(db.brands, p.brandId)}</span>
                   <span className="truncate text-base font-extrabold">{p.name}</span>
                   <span className="text-xs font-semibold text-slate">
-                    {p.code} · {nameOf(db.categories, p.categoryId)}
+                    {p.code} · {p.categoryIds.map((id) => nameOf(db.categories, id)).join(", ")}
                   </span>
                   <span className="mt-1.5 flex flex-wrap gap-1.5">
                     {t === 0 ? <Badge tone="dark">Sold out</Badge> : <Badge tone={t <= 2 ? "warn" : "ok"}>{t} in stock</Badge>}
@@ -131,7 +131,7 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
   const [name, setName] = useState(product?.name ?? "");
   const [code, setCode] = useState(product?.code ?? `VK-${db.counters.product + 1}`);
   const [brandId, setBrandId] = useState(product?.brandId ?? "");
-  const [categoryId, setCategoryId] = useState(product?.categoryId ?? "");
+  const [categoryIds, setCategoryIds] = useState<string[]>(product?.categoryIds ?? []);
   const [prices, setPrices] = useState<Record<CustomerType, string>>({
     wholesale: product ? String(product.prices.wholesale) : "",
     reseller: product ? String(product.prices.reseller) : "",
@@ -152,7 +152,7 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
     name: name.trim().length < 2 ? "Enter the watch name." : null,
     code: !code.trim() ? "Enter a code." : codeTaken ? "Another product has this code." : null,
     brand: !brandId ? "Pick a brand." : null,
-    category: !categoryId ? "Pick a category." : null,
+    category: categoryIds.length === 0 ? "Pick at least one category." : null,
     prices: (["wholesale", "reseller", "regular"] as const).some((k) => num(prices[k]) <= 0) ? "Enter all 3 prices." : null,
     photos: photos.length === 0 ? "Add at least one photo." : null,
   };
@@ -193,7 +193,7 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
       name: name.trim(),
       code: code.trim().toUpperCase(),
       brandId,
-      categoryId,
+      categoryIds,
       prices: { wholesale: num(prices.wholesale), reseller: num(prices.reseller), regular: num(prices.regular) },
       photos,
       specs: SPEC_LABELS.map((label, i) => ({ label, value: specs[i].trim() })).filter((s) => s.value),
@@ -317,13 +317,26 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
               ))}
             </Select>
           </Field>
-          <Field label="Category" error={tried ? errs.category : null}>
-            <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">Pick a category</option>
-              {db.categories.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </Select>
+          <Field label="Categories" error={tried ? errs.category : null} hint="Pick every one that fits. A premium men's watch can be in Men and Premium Range." className="sm:col-span-2">
+            <div className="flex flex-wrap gap-2">
+              {db.categories.map((c) => {
+                const on = categoryIds.includes(c.id);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setCategoryIds(on ? categoryIds.filter((x) => x !== c.id) : [...categoryIds, c.id])}
+                    className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-sm font-bold transition-colors ${
+                      on ? "border-ink bg-ink text-paper" : "border-line bg-white hover:border-slate/50"
+                    }`}
+                  >
+                    {on && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
+                    {c.name}
+                  </button>
+                );
+              })}
+            </div>
           </Field>
         </div>
         <p className="-mt-3 text-xs font-semibold text-slate">

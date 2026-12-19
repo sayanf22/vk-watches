@@ -21,18 +21,17 @@ export const CUSTOMER_STEPS: HelpStep[] = [
   },
   {
     icon: UserCheck,
-    title: "Add your name and mobile, then wait",
-    text: "Your request goes to VK Watches. Keep the page open while they approve it.",
+    title: "Add your name and mobile",
+    text: "Type your name and 10-digit mobile number. You're in straight away, with no waiting.",
     points: [
-      "Approval usually takes a few seconds. The page opens the catalogue by itself.",
-      "If nobody approves it within 2 minutes, the request cancels and you can send it again.",
-      "Every visit needs a fresh approval.",
+      "Your number is how VK Watches recognises you next time.",
+      "Your session lasts 2 hours, then you enter your code again.",
     ],
   },
   {
     icon: Search,
-    title: "Browse the collection",
-    text: "Pick a category at the top, filter by brand, search by name or code, and sort by price or newest.",
+    title: "Shop by brand, then category",
+    text: "Tap a brand at the top, then pick Unisex, Men, Women or Premium Range. Search by name or code, and sort by price or newest.",
     points: ["Tap a watch to see all its photos and details.", "Sold out watches stay visible at the end of the list."],
   },
   {
