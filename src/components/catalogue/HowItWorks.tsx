@@ -24,15 +24,15 @@ export const CUSTOMER_STEPS: HelpStep[] = [
     title: "Add your name and mobile",
     text: "Type your name and 10-digit mobile number. You're in straight away, with no waiting.",
     points: [
-      "Your number is how VK Watches recognises you next time.",
-      "Your session lasts 2 hours, then you enter your code again.",
+      "Your number is how VK Watches recognises you next time. On the same phone, your name and number are filled in for you.",
+      "Your visit lasts 2 hours, then you enter your code again.",
     ],
   },
   {
     icon: Search,
     title: "Shop by brand, then category",
-    text: "Tap a brand at the top, then pick Unisex, Men, Women or Premium Range. Search by name or code, and sort by price or newest.",
-    points: ["Tap a watch to see all its photos and details.", "Sold out watches stay visible at the end of the list."],
+    text: "Tap a brand tile at the top, then a category: Unisex, Men, Women or Premium Range. Tap All brands to see every brand again. Search by name or code, and sort by price or newest.",
+    points: ["Tap a watch to see all its photos, details and your price.", "Sold out watches stay visible, marked Sold out."],
   },
   {
     icon: ListPlus,
@@ -55,8 +55,12 @@ export const CUSTOMER_STEPS: HelpStep[] = [
   {
     icon: Clock,
     title: "Your session time",
-    text: "The clock at the top shows how long you can stay. When it ends you're logged out and can request access again.",
-    points: ["VK Watches can give you more time if you need it.", "Log out any time with the button at the top."],
+    text: "The clock at the top shows how long you can stay. A visit lasts 2 hours. When it ends, enter your code again to come back in.",
+    points: [
+      "Your list is kept for your mobile number, so it is still there next time.",
+      "VK Watches can give you more time if you need it.",
+      "Log out any time with the button at the top.",
+    ],
   },
   {
     icon: ShieldCheck,
@@ -127,7 +131,7 @@ export function HowItWorksDialog({ open, onClose }: { open: boolean; onClose: ()
           <div className="overflow-y-auto overscroll-contain px-3 pb-3 sm:px-4">
             <div className="px-1 pb-3">
               <DemoPlayer demo={customerDemo} autoplay />
-              <p className="mt-2 px-1 text-xs font-semibold text-slate">A 30-second tour. Tap it to pause, or read the steps below.</p>
+              <p className="mt-2 px-1 text-xs font-semibold text-slate">A short tour. Tap it to pause, or read the steps below.</p>
             </div>
             <HelpSteps steps={CUSTOMER_STEPS} />
           </div>

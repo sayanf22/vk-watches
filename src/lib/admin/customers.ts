@@ -1,5 +1,5 @@
 /**
- * Customer profiles and purchase history (pure functions over the demo database).
+ * Customer profiles and purchase history (pure functions over the synced panel data).
  *
  * One mobile number = one customer. Entering an access code, or an admin adding a
  * customer, first looks for the number and reuses that record, so there are no

@@ -70,15 +70,18 @@ export function PageHeader({
   title,
   description,
   actions,
+  helpKey,
 }: {
   title: string;
   description?: string;
   actions?: React.ReactNode;
+  /** Help to show instead of the page's own (e.g. "money-stats" for a Money Manager tab). */
+  helpKey?: string;
 }) {
   const path = usePathname();
-  const help = helpForPath(path);
+  const help = helpForPath(path, helpKey);
   const me = useAdminSession();
-  const slug = path.split("/").filter(Boolean)[1] ?? "home";
+  const slug = helpKey ?? path.split("/").filter(Boolean)[1] ?? "home";
   const [open, setOpen] = useState(false);
   return (
     <div className="flex flex-col gap-4">
@@ -97,7 +100,7 @@ export function PageHeader({
         </div>
       </div>
       {help && open && (
-        <HelpBox id="page-help" help={help} demo={me ? demoFor(slug, me.role) : null} autoplay onClose={() => setOpen(false)} />
+        <HelpBox key={slug} id="page-help" help={help} demo={me ? demoFor(slug, me.role) : null} autoplay onClose={() => setOpen(false)} />
       )}
     </div>
   );

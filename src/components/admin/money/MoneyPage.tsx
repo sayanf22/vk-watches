@@ -49,6 +49,7 @@ export function MoneyPage() {
     <div className="flex flex-col gap-4 sm:gap-6">
       <PageHeader
         title="Money Manager"
+        helpKey={`money-${tab}`}
         description="Money in, money out, and what is in each account. Paid sales and refunds are posted here by themselves."
         actions={
           <Button onClick={() => setForm({ txn: null })}>

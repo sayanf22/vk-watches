@@ -2,7 +2,7 @@ import type { SiteSettings } from "./types";
 
 /**
  * Default contact details. The Super Admin edits them in Settings
- * (demo: stored in the demo database; backend: D1). Read them with useSettings().
+ * (stored in D1). Read them with useSettings().
  */
 export const defaultSettings: SiteSettings = {
   businessName: "VK Watches",

@@ -1,96 +1,196 @@
 /* eslint-disable @next/next/no-img-element -- tiny static tutorial images */
 /**
- * Walkthrough scripts: one short "video" per admin page plus the customer side.
+ * Walkthrough scripts: one short "video" per admin page, per Money Manager tab,
+ * for the Help page and for changing your password, plus the customer side.
  * Each runs on a small copy of the real screen (see mini.tsx).
  */
-import { ArrowRight, Check, Eye, ImagePlus, MessageCircle, Plus } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Check, Copy, Eye, ImagePlus, MessageCircle, Pencil, Play, Plus, RefreshCw, Settings2, Star, Trash2 } from "lucide-react";
 import type { Role } from "@/lib/admin/db";
 import { demo, type AnyDemo } from "./DemoPlayer";
-import { IMG, MBadge, MBtn, MCard, MField, MiniCatalogue, MiniShell, MModal, MQty, MSeg, MThumb, MToggle } from "./mini";
+import {
+  IMG,
+  MBadge,
+  MBtn,
+  MCard,
+  MDonut,
+  MField,
+  MiniCatalogue,
+  MiniShell,
+  MModal,
+  MMoneyTabs,
+  MProgress,
+  MQty,
+  MSeg,
+  MStats,
+  MThumb,
+  MToggle,
+  NAME,
+} from "./mini";
 
 /* ---------------- Home ---------------- */
 
-const home = (role: Role) =>
-  role === "super"
-    ? demo({
-        title: "Home",
-        theme: "admin",
-        initial: { tap: false },
-        screen: (s) => (
-          <MiniShell active={s.tap ? "Money Manager" : "Home"} title="Hello, Jash" sub="Everything at a glance.">
-            <div data-demo="stats" className="grid grid-cols-4 gap-2">
-              {[["Sales today", "₹13,200"], ["Not paid", "₹4,200"], ["Customers online", "3"], ["New customers", "2"]].map(([k, v], i) => (
-                <div key={k} className={`rounded-[12px] border p-2.5 ${i === 0 ? "border-ink bg-ink text-paper" : "border-line bg-white"}`}>
-                  <p className={`text-[6.5px] font-bold uppercase tracking-[0.1em] ${i === 0 ? "text-mist" : "text-slate"}`}>{k}</p>
-                  <p className="mt-1 text-[14px] font-extrabold">{v}</p>
-                </div>
-              ))}
-            </div>
-            <div data-demo="money" className="mt-2.5 flex items-center gap-2 rounded-[12px] border border-line bg-white px-3 py-2">
-              <span className="flex size-6 items-center justify-center rounded-lg bg-ink text-paper"><Check className="size-3" /></span>
-              <span className="flex-1">
-                <span className="block text-[6.5px] font-bold uppercase tracking-[0.1em] text-slate">Money in all accounts</span>
-                <span className="block text-[12px] font-extrabold">₹1,48,200</span>
-              </span>
-              <ArrowRight className="size-3" />
-            </div>
-            <div className="mt-2.5 grid grid-cols-2 gap-2">
-              <MCard id="sales" className="p-2.5">
-                <p className="text-[9px] font-extrabold">Latest sales</p>
-                {["Time Zone Resellers · ₹13,200", "Sana Khan · ₹6,899", "Mehta Watch House · ₹11,600"].map((r) => (
-                  <p key={r} className="mt-1.5 border-t border-line pt-1.5 text-[7.5px] font-semibold">{r}</p>
-                ))}
-              </MCard>
-              <MCard id="running" className="p-2.5">
-                <p className="text-[9px] font-extrabold">Running out</p>
-                {[["Pulse Pro", "Sold out"], ["Luna 34", "1 left"], ["Atlas 36", "2 left"]].map(([n, b]) => (
-                  <p key={n} className="mt-1.5 flex justify-between border-t border-line pt-1.5 text-[7.5px] font-semibold">
-                    {n} <MBadge tone={b === "Sold out" ? "dark" : "warn"}>{b}</MBadge>
-                  </p>
-                ))}
-              </MCard>
-            </div>
-          </MiniShell>
-        ),
-        beats: [
-          { say: "Home shows what needs you today. The menu on the left opens every part of the panel.", ms: 3000 },
-          { say: "The boxes: today's sales, what customers still owe, customers online and new customers this month.", at: "stats" },
-          { say: "Latest sales and watches that are running out are listed below.", at: "running" },
-          { say: "Money in all accounts opens Money Manager. Tap it.", at: "money", tap: true, then: () => ({ tap: true }) },
-        ],
-      })
-    : demo({
-        title: "Home",
-        theme: "admin",
-        initial: {},
-        screen: () => (
-          <MiniShell role={role} active="Home" title={role === "staff" ? "Hello, Ravi" : "Hello, Priya"} sub={role === "staff" ? "Products, photos and stock for all 3 warehouses." : "Record sales and goods returns."}>
-            <div className="grid grid-cols-2 gap-2">
-              <div data-demo="qa1" className="flex items-center gap-2 rounded-[12px] bg-ink p-3 text-paper">
-                <span className="flex size-6 items-center justify-center rounded-lg bg-ink-3"><Plus className="size-3" /></span>
-                <span className="text-[10px] font-extrabold">{role === "staff" ? "Add product" : "Record sale"}</span>
-              </div>
-              <div data-demo="qa2" className="flex items-center gap-2 rounded-[12px] border border-line bg-white p-3">
-                <span className="flex size-6 items-center justify-center rounded-lg bg-paper"><Plus className="size-3" /></span>
-                <span className="text-[10px] font-extrabold">{role === "staff" ? "Add stock" : "Record return"}</span>
-              </div>
-            </div>
-            <div data-demo="stats" className="mt-2.5 grid grid-cols-4 gap-2">
-              {(role === "staff" ? [["Products", "16"], ["Units", "104"], ["Low", "2"], ["Sold out", "3"]] : [["Sales today", "₹13,200"], ["Cash", "₹8,600"], ["UPI", "₹4,600"], ["Returns", "0"]]).map(([k, v], i) => (
-                <div key={k} className={`rounded-[12px] border p-2.5 ${i === (role === "staff" ? 3 : 0) ? "border-ink bg-ink text-paper" : "border-line bg-white"}`}>
-                  <p className="text-[6.5px] font-bold uppercase tracking-[0.1em] opacity-70">{k}</p>
-                  <p className="mt-1 text-[14px] font-extrabold">{v}</p>
-                </div>
-              ))}
-            </div>
-          </MiniShell>
-        ),
-        beats: [
-          { say: "Your Home page. The menu on the left only shows the pages you need.", ms: 2800 },
-          { say: role === "staff" ? "The big buttons start your most common jobs: add a product or add stock." : "The big buttons start your most common jobs: record a sale or a return.", at: "qa1" },
-          { say: role === "staff" ? "These boxes count products, units, low stock and sold-out watches." : "These boxes show today's sales, split by payment mode, and returns.", at: "stats" },
-        ],
-      });
+function Quick({ items }: { items: string[] }) {
+  return (
+    <div className={`grid gap-2 ${items.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+      {items.map((label, i) => (
+        <div key={label} data-demo={`qa${i + 1}`} className={`flex items-center gap-2 rounded-[12px] border p-2.5 ${i === 0 ? "border-ink bg-ink text-paper" : "border-line bg-white"}`}>
+          <span className={`flex size-5 items-center justify-center rounded-lg ${i === 0 ? "bg-ink-3" : "bg-paper"}`}><Plus className="size-3" /></span>
+          <span className="flex-1 text-[9px] font-extrabold">{label}</span>
+          <ArrowRight className="size-2.5" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Stats4({ items, dark }: { items: [string, string, string?][]; dark: number }) {
+  return (
+    <div data-demo="stats" className="grid grid-cols-4 gap-2">
+      {items.map(([k, v, h], i) => (
+        <div key={k} className={`rounded-[12px] border p-2 ${i === dark ? "border-ink bg-ink text-paper" : "border-line bg-white"}`}>
+          <p className={`text-[6.5px] font-bold uppercase tracking-[0.1em] ${i === dark ? "text-mist" : "text-slate"}`}>{k}</p>
+          <p className="mt-0.5 text-[13px] font-extrabold">{v}</p>
+          {h && <p className={`text-[6.5px] font-semibold ${i === dark ? "text-mist" : "text-slate"}`}>{h}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MoneyLink() {
+  return (
+    <div data-demo="money" className="mt-2 flex items-center gap-2 rounded-[12px] border border-line bg-white px-3 py-1.5">
+      <span className="flex size-6 items-center justify-center rounded-lg bg-ink text-paper"><Check className="size-3" /></span>
+      <span className="flex-1">
+        <span className="block text-[6.5px] font-bold uppercase tracking-[0.1em] text-slate">Money in all accounts</span>
+        <span className="block text-[12px] font-extrabold">₹1,48,200</span>
+      </span>
+      <span className="text-right text-[7px] font-semibold">
+        <span className="block text-[#14532d]">+ ₹1,42,000 in</span>
+        <span className="block text-[#8c1d18]">− ₹1,10,400 out</span>
+      </span>
+      <ArrowRight className="size-3" />
+    </div>
+  );
+}
+
+function ListCard({ id, title, rows }: { id: string; title: string; rows: [string, React.ReactNode][] }) {
+  return (
+    <MCard id={id} className="p-2.5">
+      <p className="flex justify-between text-[9px] font-extrabold">{title} <span className="text-[7px] font-bold underline">See all</span></p>
+      {rows.map(([n, b]) => (
+        <p key={n} className="mt-1.5 flex items-center justify-between border-t border-line pt-1.5 text-[7.5px] font-semibold">
+          {n} {b}
+        </p>
+      ))}
+    </MCard>
+  );
+}
+
+const homeSuper = demo({
+  title: "Home",
+  theme: "admin",
+  initial: { tap: false },
+  screen: (s) => (
+    <MiniShell active={s.tap ? "Money Manager" : "Home"} title="Hello, Jash" sub="Everything at a glance.">
+      <Quick items={["Record sale", "Record return", "Add expense"]} />
+      <div className="mt-2">
+        <Stats4 dark={0} items={[["Sales today", "₹13,200", "2 sales"], ["Not paid", "₹4,200", "1 sale"], ["Customers online", "3", "48 customers in all"], ["New customers", "2", "this month"]]} />
+      </div>
+      <MoneyLink />
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <ListCard
+          id="sales"
+          title="Latest sales"
+          rows={[
+            ["Time Zone Resellers · ₹13,200", <MBadge key="a" tone="warn">Not paid</MBadge>],
+            ["Sana Khan · ₹6,899", <MBadge key="b" tone="ok">Paid</MBadge>],
+          ]}
+        />
+        <ListCard
+          id="running"
+          title="Running out"
+          rows={[
+            ["Band 3", <MBadge key="a" tone="dark">Sold out</MBadge>],
+            ["Petite 32", <MBadge key="b" tone="warn">1 left</MBadge>],
+          ]}
+        />
+      </div>
+    </MiniShell>
+  ),
+  beats: [
+    { say: "Home shows what needs you today. The menu on the left opens every part of the panel.", ms: 3000 },
+    { say: "The big buttons start the jobs you do most: record a sale, record a return or add an expense.", at: "qa1" },
+    { say: "The boxes: today's sales, what customers still owe, customers online and new customers this month.", at: "stats" },
+    { say: "The numbers refresh by themselves every few seconds. You never need to reload the page.", at: "stats", ms: 2800 },
+    { say: "Latest sales and watches that are running out are listed below. Tap See all for the full page.", at: "running" },
+    { say: "Money in all accounts opens Money Manager. Tap it.", at: "money", tap: true, then: () => ({ tap: true }) },
+  ],
+});
+
+const homeStaff = demo({
+  title: "Home",
+  theme: "admin",
+  initial: {},
+  screen: () => (
+    <MiniShell role="staff" active="Home" title="Hello, Ravi" sub="Products, photos and stock for all warehouses.">
+      <Quick items={["Add product", "Add stock"]} />
+      <div className="mt-2">
+        <Stats4 dark={3} items={[["Products", "16"], ["Units in stock", "104"], ["Low stock", "2", "2 or fewer left"], ["Sold out", "3"]]} />
+      </div>
+      <div className="mt-2">
+        <ListCard
+          id="running"
+          title="Running out"
+          rows={[
+            ["Band 3 · VK-4012 · Meridian", <MBadge key="a" tone="dark">Sold out</MBadge>],
+            ["Petite 32 · VK-1034 · Aurel", <MBadge key="b" tone="warn">1 left</MBadge>],
+            ["Field 42 · VK-2210 · Northline", <MBadge key="c" tone="warn">2 left</MBadge>],
+          ]}
+        />
+      </div>
+    </MiniShell>
+  ),
+  beats: [
+    { say: "Your Home page. The menu on the left only shows the pages you need.", ms: 2800 },
+    { say: "The big buttons start your most common jobs: add a product or add stock.", at: "qa1" },
+    { say: "These boxes count products, units, low stock and sold-out watches. They refresh by themselves every few seconds.", at: "stats" },
+    { say: "Running out lists watches with 2 or fewer left, so you know what to restock.", at: "running" },
+  ],
+});
+
+const homeAccounts = demo({
+  title: "Home",
+  theme: "admin",
+  initial: {},
+  screen: () => (
+    <MiniShell role="accounts" active="Home" title="Hello, Priya" sub="Record sales and returns, and keep the books.">
+      <Quick items={["Record sale", "Record return", "Add expense"]} />
+      <div className="mt-2">
+        <Stats4 dark={0} items={[["Sales today", "₹13,200", "2 sales"], ["Not paid", "₹4,200", "1 sale"], ["Income this month", "₹1,42,000"], ["Expense this month", "₹1,10,400"]]} />
+      </div>
+      <MoneyLink />
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <ListCard
+          id="sales"
+          title="Latest sales"
+          rows={[
+            ["Time Zone Resellers · ₹13,200", <MBadge key="a" tone="warn">Not paid</MBadge>],
+            ["Sana Khan · ₹6,899", <MBadge key="b" tone="ok">Paid</MBadge>],
+          ]}
+        />
+        <ListCard id="unpaid" title="Not paid yet" rows={[["Time Zone Resellers · #1003", <span key="a" className="font-extrabold">₹4,200</span>]]} />
+      </div>
+    </MiniShell>
+  ),
+  beats: [
+    { say: "Your Home page. The menu on the left only shows the pages you need.", ms: 2800 },
+    { say: "The big buttons start your most common jobs: record a sale, a return or an expense.", at: "qa1" },
+    { say: "These boxes show today's sales, what is not paid yet, and this month's income and expense. They refresh by themselves.", at: "stats" },
+    { say: "Not paid yet lists the oldest unpaid sales first, so you know whom to follow up.", at: "unpaid" },
+    { say: "Money in all accounts opens Money Manager.", at: "money" },
+  ],
+});
 
 /* ---------------- Who's online ---------------- */
 
@@ -125,7 +225,7 @@ const online = demo({
         ) : null
       }
     >
-      <MSeg items={["Customers 2", "Team 2"]} active="Customers 2" />
+      <MSeg items={[`Customers ${s.neha ? 2 : 1}`, "Team 2"]} active={`Customers ${s.neha ? 2 : 1}`} />
       <MCard className="mt-2">
         {[
           { id: "rahul", n: "Rahul Sharma", t: "Reseller", tone: "accent" as const, line: `${s.left} left · ends ${s.ends}` },
@@ -161,7 +261,7 @@ const online = demo({
 const codes = demo({
   title: "Access codes",
   theme: "admin",
-  initial: { shown: false, modal: false, code: "VKW-RS26", toast: null as string | null },
+  initial: { shown: false, modal: false, code: "VKRS-8D2P", toast: null as string | null },
   screen: (s) => (
     <MiniShell
       active="Access codes"
@@ -171,25 +271,26 @@ const codes = demo({
       overlay={
         s.modal ? (
           <MModal title="New code for Resellers" footer={<><MBtn tone="light">Cancel</MBtn><MBtn id="save-code">Save code</MBtn></>}>
-            <MField label="New code" value="VKRS-7HQ2" />
-            <p className="mt-2 rounded-md bg-paper px-2 py-1.5 text-[7.5px] font-semibold text-slate">The old code stops working straight away.</p>
+            <MField label="New code" value="VKRS-7HQ2" hint="Type your own or use the one we made for you." />
+            <p className="mt-2 rounded-md bg-paper px-2 py-1.5 text-[7.5px] font-semibold text-slate">The old code stops working straight away. People already inside stay until their 2 hours end.</p>
+            <div className="mt-2"><MToggle on={false} label="Also log out resellers who are inside now" /></div>
           </MModal>
         ) : null
       }
     >
       <div className="grid grid-cols-3 gap-2">
-        {[["Wholesalers", "VKW-WS26", "₹6,200"], ["Resellers", s.code, "₹7,400"], ["Normal users", "VKW-NU26", "₹8,999"]].map(([t, c, p]) => (
-          <MCard key={t} className="p-2.5">
-            <p className="text-[10px] font-extrabold">{t}</p>
+        {[["Wholesalers", "VKWS-4M7Q", "₹6,200", 0], ["Resellers", s.code, "₹7,400", 1], ["Normal users", "VKNU-6T3H", "₹8,999", 2]].map(([t, c, p, on]) => (
+          <MCard key={t as string} className="p-2.5">
+            <p className="flex items-center justify-between text-[10px] font-extrabold">{t} <MBadge tone={on ? "ok" : "plain"}>{on} online</MBadge></p>
             <div className="mt-2 flex items-center justify-between rounded-lg bg-paper px-2 py-2">
-              <span className="font-display text-[9px] tracking-[0.12em]">{s.shown ? c : "••••-••••"}</span>
-              <span className="flex gap-1">
+              <span className="font-display text-[8.5px] tracking-[0.12em]">{s.shown ? c : "••••-••••"}</span>
+              <span className="flex gap-1.5">
                 <span data-demo={t === "Resellers" ? "eye" : undefined}><Eye className="size-3" /></span>
-                <span data-demo={t === "Resellers" ? "copy" : undefined} className="text-[7px] font-bold">Copy</span>
+                <span data-demo={t === "Resellers" ? "copy" : undefined}><Copy className="size-3" /></span>
               </span>
             </div>
-            <p className="mt-1.5 text-[7px] text-slate">Example watch: {p}</p>
-            <MBtn id={t === "Resellers" ? "change" : undefined} tone="light" className="mt-2 w-full">Change code</MBtn>
+            <p className="mt-1.5 text-[7px] font-semibold text-slate">Example: Pulse S shows {p}</p>
+            <MBtn id={t === "Resellers" ? "change" : undefined} tone="light" className="mt-2 w-full"><RefreshCw className="size-2.5" /> Change code</MBtn>
           </MCard>
         ))}
       </div>
@@ -198,9 +299,9 @@ const codes = demo({
   beats: [
     { say: "Three codes: one each for wholesalers, resellers and normal users. Each shows only its own prices.", ms: 3000 },
     { say: "Tap the eye to see a code.", at: "eye", tap: true, then: (s) => ({ ...s, shown: true }) },
-    { say: "Tap Copy, then paste it into WhatsApp for that customer.", at: "copy", tap: true, then: (s) => ({ ...s, toast: "Code copied" }) },
+    { say: "Tap the copy button, then paste the code into WhatsApp for that customer.", at: "copy", tap: true, then: (s) => ({ ...s, toast: "Code copied" }) },
     { say: "Code shared with the wrong person? Tap Change code.", at: "change", tap: true, then: (s) => ({ ...s, toast: null, modal: true }) },
-    { say: "We suggest a new code. Save it and the old one stops working.", at: "save-code", tap: true, then: (s) => ({ ...s, modal: false, code: "VKRS-7HQ2", toast: "Code changed" }) },
+    { say: "We suggest a new code, or type your own. Save it and the old one stops working.", at: "save-code", tap: true, then: (s) => ({ ...s, modal: false, code: "VKRS-7HQ2", toast: "Code changed" }) },
   ],
 });
 
@@ -214,44 +315,46 @@ const team = demo({
     <MiniShell
       active="Team logins"
       title="Team logins"
-      sub="Logins for staff (products, stock) and accounts (sales, returns)."
+      sub="Logins for staff and accounts. They stay signed in until they log out."
       action={<MBtn id="add-login"><Plus className="size-2.5" /> Add login</MBtn>}
       toast={s.toast}
       overlay={
         s.modal ? (
           <MModal title="Add login" footer={<><MBtn tone="light">Cancel</MBtn><MBtn id="save-login">Add login</MBtn></>}>
-            <MSeg items={["Staff · products & stock", "Accounts · sales"]} active="Staff · products & stock" />
+            <p className="mb-1 text-[7.5px] font-bold">What can they do?</p>
+            <MSeg items={["Staff · products & stock", "Accounts · sales & returns"]} active="Staff · products & stock" />
             <div className="mt-2 flex flex-col gap-1.5">
               <MField id="f-name" label="Name" value={s.typed >= 1 ? "Sameer" : ""} placeholder="e.g. Ravi" focus={s.typed === 0} />
-              <MField id="f-id" label="Login ID" value={s.typed >= 2 ? "sameer" : ""} placeholder="e.g. ravi" focus={s.typed === 1} />
-              <MField label="Password" value="k7mp2wqa" />
+              <MField id="f-id" label="Email or login ID" value={s.typed >= 2 ? "sameer@gmail.com" : ""} placeholder="e.g. ravi@gmail.com" focus={s.typed === 1} />
+              <MField id="f-pw" label="Password" value="k7mp2wqa" hint="Share it with them in person or on WhatsApp." />
             </div>
           </MModal>
         ) : null
       }
     >
       <MCard>
-        {[["Ravi", "Staff", "staff"], ["Priya", "Accounts", "accounts"], ...(s.added ? [["Sameer", "Staff", "sameer"]] : [])].map(([n, r, id], i) => (
+        {[["Ravi", "Staff", "ravi@gmail.com", "last in 2 h ago"], ["Priya", "Accounts", "priya.vk", "last in 1 d ago"], ...(s.added ? [["Sameer", "Staff", "sameer@gmail.com", "never signed in"]] : [])].map(([n, r, id, last], i) => (
           <div key={n} className={`flex items-center gap-2 px-3 py-2 ${i ? "border-t border-line" : ""} ${n === "Sameer" ? "demo-in" : ""}`}>
             <span className="flex size-5 items-center justify-center rounded-full bg-paper text-[8px] font-extrabold">{n[0]}</span>
             <span className="flex-1">
               <span className="flex items-center gap-1 text-[9px] font-bold">{n} <MBadge tone={r === "Staff" ? "accent" : "warn"}>{r}</MBadge></span>
-              <span className="block text-[7px] text-slate">Login ID: {id}</span>
+              <span className="block text-[7px] font-semibold text-slate">Login: {id} · {last}</span>
             </span>
-            <MBtn tone="light">New password</MBtn>
-            <MBtn tone="light">Edit</MBtn>
+            <MBtn id={i === 0 ? "new-pw" : undefined} tone="light">New password</MBtn>
+            <MBtn id={i === 0 ? "edit" : undefined} tone="light">Edit</MBtn>
           </div>
         ))}
       </MCard>
     </MiniShell>
   ),
   beats: [
-    { say: "Your team's logins. Staff manage products and stock; accounts record sales and returns.", ms: 2800 },
+    { say: "Your team's logins. Staff manage products and stock; accounts record sales, returns and money.", ms: 2800 },
     { say: "Tap Add login.", at: "add-login", tap: true, then: (s) => ({ ...s, modal: true }) },
     { say: "Pick Staff or Accounts and type their name.", at: "f-name", then: (s) => ({ ...s, typed: 1 }) },
-    { say: "Choose a login ID. We make a password for you to share with them.", at: "f-id", then: (s) => ({ ...s, typed: 2 }) },
-    { say: "Tap Add login. Share the ID and password in person or on WhatsApp.", at: "save-login", tap: true, then: (s) => ({ ...s, modal: false, added: true, toast: "Login made for Sameer" }) },
-    { say: "They sign in with their ID and password. New password and Edit are on each row.", at: "nav-Team logins", then: (s) => ({ ...s, toast: null }) },
+    { say: "Type their email address, or any short login ID. They type it to sign in.", at: "f-id", then: (s) => ({ ...s, typed: 2 }) },
+    { say: "We make a password for you. Share it with them in person or on WhatsApp.", at: "f-pw" },
+    { say: "Tap Add login. They can sign in straight away, and change the password later from their menu.", at: "save-login", tap: true, then: (s) => ({ ...s, modal: false, added: true, toast: "Login made for Sameer" }) },
+    { say: "Forgot password? Tap New password. Edit renames a login, changes the role, or turns it off.", at: "new-pw", then: (s) => ({ ...s, toast: null }) },
   ],
 });
 
@@ -300,35 +403,41 @@ const history = demo({
 const settings = demo({
   title: "Settings",
   theme: "admin",
-  initial: { phone: "8169506665", focus: false, toast: null as string | null },
+  initial: { phone: "8169506665", focus: false, pw: false, toast: null as string | null },
   screen: (s) => (
     <MiniShell active="Settings" title="Settings" sub="Contact details on the website and your own login." toast={s.toast}>
       <div className="grid grid-cols-2 gap-2">
         <MCard className="p-3">
           <p className="mb-2 text-[9.5px] font-extrabold">Contact on the website</p>
           <div className="flex flex-col gap-1.5">
-            <MField id="phone" label="Phone number" value={s.phone} focus={s.focus} />
+            <MField id="phone" label="Phone number" value={s.phone} focus={s.focus} hint={`Shown as ${s.phone.slice(0, 5)} ${s.phone.slice(5)} on the website footer.`} />
             <MField label="WhatsApp link" value="https://wa.me/qr/TPQF6CLLGKROD1" />
-            <MField id="wa-num" label="WhatsApp number for enquiries" value="8169506665" />
+            <MField id="wa-num" label="WhatsApp number for product enquiries" value="8169506665" />
           </div>
           <div className="mt-2 flex justify-end"><MBtn id="save">Save contact details</MBtn></div>
         </MCard>
-        <MCard className="p-3">
+        <MCard id="login" className="p-3">
           <p className="mb-2 text-[9.5px] font-extrabold">Your login</p>
           <div className="flex flex-col gap-1.5">
             <MField label="Login email" value="vkwatches8@gmail.com" />
-            <MField label="Current password" value="••••••••" />
-            <MField label="New password" placeholder="" />
+            <MField label="Current password" value={s.pw ? "••••••••" : ""} />
+            <div className="grid grid-cols-2 gap-1.5">
+              <MField label="New password" value={s.pw ? "••••••••••" : ""} />
+              <MField label="New password again" value={s.pw ? "••••••••••" : ""} />
+            </div>
+            <MToggle on label="Log out my other devices" />
           </div>
-          <div className="mt-2 flex justify-end"><MBtn>Change password</MBtn></div>
+          <div className="mt-2 flex justify-end"><MBtn id="change-pw">Change password</MBtn></div>
         </MCard>
       </div>
     </MiniShell>
   ),
   beats: [
     { say: "The phone number is shown in the website footer. Tap it to change it.", at: "phone", then: (s) => ({ ...s, focus: true, phone: "9000012345" }) },
-    { say: "The WhatsApp number receives customers' watch and list enquiries.", at: "wa-num" },
-    { say: "Tap Save. The website shows the new details straight away.", at: "save", tap: true, then: (s) => ({ ...s, focus: false, toast: "Contact details saved" }) },
+    { say: "Customers' WhatsApp enquiries for a watch or a whole list go to this number.", at: "wa-num" },
+    { say: "Tap Save contact details. The website shows the new details within a minute.", at: "save", tap: true, then: (s) => ({ ...s, focus: false, toast: "Contact details saved. The website shows them within a minute." }) },
+    { say: "Your login: type your current password, then the new one twice.", at: "login", then: (s) => ({ ...s, toast: null, pw: true }) },
+    { say: "Tap Change password. Your other devices are logged out unless you switch that off.", at: "change-pw", tap: true, then: (s) => ({ ...s, pw: false, toast: "Password changed" }) },
   ],
 });
 
@@ -337,30 +446,41 @@ const settings = demo({
 const products = demo({
   title: "Products",
   theme: "admin",
-  initial: { modal: false, photo: false, typed: 0, added: false, toast: null as string | null },
+  initial: { modal: false, photo: 0 as 0 | 1 | 2, typed: 0, added: false, toast: null as string | null },
   screen: (s) => (
     <MiniShell
       role="staff"
       active="Products"
       title="Products"
       sub="Add watches with photos and the 3 prices."
-      action={<MBtn id="add">+ Add product</MBtn>}
+      action={<MBtn id="add"><Plus className="size-2.5" /> Add product</MBtn>}
       toast={s.toast}
       overlay={
         s.modal ? (
           <MModal wide title="Add product" footer={<><MBtn tone="light">Cancel</MBtn><MBtn id="save">Add product</MBtn></>}>
             <p className="text-[8px] font-bold">Photos</p>
+            <p className="text-[6.5px] font-semibold text-slate">Up to 8. The first one is the cover. Keep the watch in the middle of a square photo.</p>
             <div className="mt-1 flex gap-1.5">
-              {s.photo && <span className="demo-pop"><MThumb src={IMG.band} size={42} /></span>}
+              {s.photo === 2 && (
+                <span className="demo-pop relative">
+                  <MThumb src={IMG.band} size={42} />
+                  <span className="absolute left-0.5 top-0.5 inline-flex items-center gap-0.5 rounded-full bg-ink px-1 text-[5px] font-bold text-paper"><Star className="size-1.5" /> Cover</span>
+                </span>
+              )}
               <span data-demo="photo" className="flex size-[42px] flex-col items-center justify-center rounded-md border border-dashed border-line text-[6.5px] font-bold text-slate">
-                <ImagePlus className="size-3" /> Add photos
+                <ImagePlus className="size-3" /> {s.photo === 1 ? "Adding…" : "Add photos"}
               </span>
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
               <MField id="name" label="Watch name" value={s.typed >= 1 ? "Band 3" : ""} placeholder="e.g. Heritage Diver 41" />
-              <MField label="Product code" value="VK-6001" />
+              <MField label="Product code" value="VK-1017" />
               <MField label="Brand" value={s.typed >= 1 ? "Meridian" : "Pick a brand"} />
-              <MField label="Category" value={s.typed >= 1 ? "Smart" : "Pick a category"} />
+            </div>
+            <p className="mb-1 mt-1.5 text-[7.5px] font-bold">Categories</p>
+            <div data-demo="cats" className="flex gap-1">
+              {["Unisex", "Men", "Women", "Premium Range"].map((c) => (
+                <span key={c} className={`rounded-full border px-2 py-[3px] text-[7px] font-bold ${s.typed >= 1 && c === "Unisex" ? "border-ink bg-ink text-paper" : "border-line"}`}>{c}</span>
+              ))}
             </div>
             <div className="mt-1.5 grid grid-cols-3 gap-1.5">
               <MField id="prices" label="Wholesale" value={s.typed >= 2 ? "2,100" : ""} placeholder="0" />
@@ -372,14 +492,14 @@ const products = demo({
       }
     >
       <div className="grid grid-cols-3 gap-2">
-        {[...(s.added ? [["Band 3", "Meridian · Smart", IMG.band, "New"]] : []), ["Pulse S", "Meridian · Smart", IMG.smart, "26 in stock"], ["Panda Chrono 40", "Vantage · Men", IMG.chrono, "7 in stock"], ["Petite 32", "Aurel · Women", IMG.classic, "6 in stock"]]
+        {[...(s.added ? [["Band 3", "MERIDIAN", IMG.band, "New"]] : []), ["Pulse S", "MERIDIAN", IMG.smart, "26 in stock"], ["Panda Chrono 40", "VANTAGE", IMG.chrono, "7 in stock"], ["Petite 32", "AUREL", IMG.classic, "6 in stock"]]
           .slice(0, 3)
-          .map(([n, sub, img, b]) => (
+          .map(([n, brand, img, b]) => (
             <MCard key={n} className={`flex gap-2 p-2 ${n === "Band 3" ? "demo-in" : ""}`}>
               <MThumb src={img} size={44} />
               <span className="min-w-0">
+                <span className="block text-[6px] font-bold tracking-[0.12em] text-slate">{brand}</span>
                 <span className="block text-[9px] font-extrabold">{n}</span>
-                <span className="block text-[7px] text-slate">{sub}</span>
                 <MBadge tone={b === "New" ? "accent" : "ok"}>{b}</MBadge>
               </span>
             </MCard>
@@ -389,10 +509,11 @@ const products = demo({
   ),
   beats: [
     { say: "Every watch in the catalogue. Tap Add product to add a new one.", at: "add", tap: true, then: (s) => ({ ...s, modal: true }) },
-    { say: "Add up to 8 photos. The first is the cover. Square photos with the watch in the middle look best.", at: "photo", tap: true, then: (s) => ({ ...s, photo: true }) },
-    { say: "Type the name, then pick the brand and category.", at: "name", then: (s) => ({ ...s, typed: 1 }) },
+    { say: "Tap Add photos and pick photos from your phone or computer. Each one uploads straight away.", at: "photo", tap: true, then: (s) => ({ ...s, photo: 1 as const }) },
+    { say: "The first photo is the cover. Square photos with the watch in the middle look best.", at: "photo", then: (s) => ({ ...s, photo: 2 as const }) },
+    { say: "Type the name, pick the brand and every category that fits.", at: "cats", then: (s) => ({ ...s, typed: 1 }) },
     { say: "Enter all 3 prices. Each customer type only ever sees its own price.", at: "prices", then: (s) => ({ ...s, typed: 2 }) },
-    { say: "Tap Add product. Customers can see it straight away, with a NEW badge for 7 days.", at: "save", tap: true, then: (s) => ({ ...s, modal: false, added: true, toast: "Product added" }) },
+    { say: "Tap Add product. Customers see it within a minute, with a NEW badge for 7 days.", at: "save", tap: true, then: (s) => ({ ...s, modal: false, added: true, toast: "Product added. Customers can see it now." }) },
   ],
 });
 
@@ -525,29 +646,42 @@ const categories = demo({
   theme: "admin",
   initial: { typed: false, added: false, toast: null as string | null },
   screen: (s) => (
-    <MiniShell role="staff" active="Categories & brands" title="Categories & brands" sub="Customers filter the catalogue by these." toast={s.toast}>
+    <MiniShell role="staff" active="Categories & brands" title="Categories & brands" sub="Customers filter the catalogue by these. Only ones with products show to customers." toast={s.toast}>
       <div className="grid grid-cols-2 gap-2">
-        {[["Categories", ["Men", "Women", "Unisex", "Smart"]], ["Brands", ["Aurel", "Kairos", "Meridian", "Northline"]]].map(([t, list]) => (
-          <MCard key={t as string}>
-            <p className="border-b border-line px-3 py-2 text-[9.5px] font-extrabold">{t as string}</p>
-            <div className="flex gap-1.5 border-b border-line p-2">
-              <div className="flex-1"><MField id={t === "Categories" ? "new" : undefined} label="" value={t === "Categories" && s.typed && !s.added ? "Couple" : ""} placeholder={t === "Categories" ? "e.g. Couple watches" : "e.g. Titan"} focus={t === "Categories" && !s.added} /></div>
-              <MBtn id={t === "Categories" ? "add" : undefined} className="h-[22px] self-end">+ Add</MBtn>
-            </div>
-            {[...(list as string[]), ...(t === "Categories" && s.added ? ["Couple"] : [])].map((n) => (
-              <p key={n} className={`flex justify-between px-3 py-1 text-[8px] font-bold ${n === "Couple" ? "demo-in" : ""}`}>
-                {n} <span className="text-[7px] font-semibold text-slate">{n === "Couple" ? 0 : 3} products</span>
-              </p>
-            ))}
-          </MCard>
-        ))}
+        {([
+          ["Categories", [["Unisex", 6], ["Men", 7], ["Women", 4], ["Premium Range", 3]]],
+          ["Brands", [["Aurel", 3], ["Meridian", 5], ["Northline", 4], ["Vantage", 4]]],
+        ] as [string, [string, number][]][]).map(([t, list]) => {
+          const isBrands = t === "Brands";
+          const rows = [...list, ...(isBrands && s.added ? [["Titan", 0] as [string, number]] : [])];
+          return (
+            <MCard key={t}>
+              <p className="flex justify-between border-b border-line px-3 py-2 text-[9.5px] font-extrabold">{t} <MBadge>{rows.length}</MBadge></p>
+              <div className="flex gap-1.5 border-b border-line p-2">
+                <div className="flex-1">
+                  <MField id={isBrands ? "new" : undefined} label="" value={isBrands && s.typed && !s.added ? "Titan" : ""} placeholder={isBrands ? "e.g. Titan" : "e.g. Couple watches"} focus={isBrands && !s.added} />
+                </div>
+                <MBtn id={isBrands ? "add" : undefined} className="self-end"><Plus className="size-2.5" /> Add</MBtn>
+              </div>
+              {rows.map(([n, c]) => (
+                <p key={n} className={`flex items-center justify-between px-3 py-1 text-[8px] font-bold ${n === "Titan" ? "demo-in" : ""}`}>
+                  {n}
+                  <span className="flex items-center gap-1.5 text-[7px] font-semibold text-slate">
+                    {c} products <Pencil className="size-2.5 text-ink" />
+                  </span>
+                </p>
+              ))}
+            </MCard>
+          );
+        })}
       </div>
     </MiniShell>
   ),
   beats: [
-    { say: "Categories become the tabs customers tap. Brands become the brand filter.", ms: 2800 },
-    { say: "Type a new category.", at: "new", then: (s) => ({ ...s, typed: true }) },
-    { say: "Tap Add. It shows to customers once a product uses it.", at: "add", tap: true, then: (s) => ({ ...s, added: true, toast: "Couple added" }) },
+    { say: "Brands become the brand tiles at the top of the catalogue. Categories become the tabs under them.", ms: 3000 },
+    { say: "Type a new brand.", at: "new", then: (s) => ({ ...s, typed: true }) },
+    { say: "Tap Add. It shows to customers once a visible watch uses it.", at: "add", tap: true, then: (s) => ({ ...s, added: true, toast: "Titan added" }) },
+    { say: "Tap the pencil to rename one. A category or brand can be deleted only when no product uses it.", at: "new", then: (s) => ({ ...s, toast: null }) },
   ],
 });
 
@@ -690,7 +824,39 @@ const customers = demo({
   ],
 });
 
-/* ---------------- Money Manager ---------------- */
+/* ---------------- Money Manager (overview) ---------------- */
+
+const MONEY_SUB = "Money in, money out, and what is in each account.";
+
+function EntryForm({ kind = "Expense", amount, cat, repeat, catId }: { kind?: string; amount: string; cat: string | null; repeat?: boolean | null; catId?: string }) {
+  return (
+    <>
+      <MSeg items={["Expense", "Income", "Transfer"]} active={kind} />
+      <div className="mt-2 grid grid-cols-3 gap-1.5">
+        <MField label="Amount (₹)" value={amount} placeholder="0" />
+        <MField label="Date" value="14 Dec 2026" />
+        <MField label="Paid from account" value="Cash in hand" />
+      </div>
+      <p className="mt-2 text-[7.5px] font-bold">Category</p>
+      <div className="mt-1 flex flex-wrap gap-1">
+        {["Rent", "Salary", "Electricity & water", "Transport", "Packaging"].map((c) => (
+          <span key={c} data-demo={c === (catId ?? "Transport") ? "cat" : undefined} className={`rounded-full border px-2 py-[3px] text-[7.5px] font-bold ${cat === c ? "border-ink bg-ink text-paper" : "border-line"}`}>{c}</span>
+        ))}
+      </div>
+      {repeat !== undefined && (
+        <div className="mt-2 rounded-lg border border-line p-2">
+          <MToggle id="repeat" on={!!repeat} label="Repeat this entry" />
+          {repeat && (
+            <div className="demo-in mt-1.5">
+              <MSeg items={["Every week", "Every month", "Every year"]} active="Every month" />
+              <p className="mt-1 text-[6.5px] font-semibold text-slate">The first one is dated 14 Dec 2026, then it repeats by itself.</p>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
 
 const money = demo({
   title: "Money Manager",
@@ -701,43 +867,22 @@ const money = demo({
       role="accounts"
       active="Money Manager"
       title="Money Manager"
-      sub="Money in, money out, and what is in each account."
-      action={<MBtn id="add">+ Add entry</MBtn>}
+      sub={MONEY_SUB}
+      action={<MBtn id="add"><Plus className="size-2.5" /> Add entry</MBtn>}
       toast={s.toast}
       overlay={
         s.modal ? (
           <MModal wide title="Add entry" footer={<><MBtn tone="light">Cancel</MBtn><MBtn id="save">Save</MBtn></>}>
-            <MSeg items={["Expense", "Income", "Transfer"]} active="Expense" />
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
-              <MField label="Amount (₹)" value="2,400" />
-              <MField label="Paid from account" value="Cash in hand" />
-            </div>
-            <p className="mt-2 text-[7.5px] font-bold">Category</p>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {["Rent", "Transport", "Marketing", "Packaging"].map((c) => (
-                <span key={c} data-demo={c === "Transport" ? "cat" : undefined} className={`rounded-full border px-2 py-[3px] text-[7.5px] font-bold ${s.cat && c === "Transport" ? "border-ink bg-ink text-paper" : "border-line"}`}>{c}</span>
-              ))}
-            </div>
+            <EntryForm amount="2,400" cat={s.cat ? "Transport" : null} />
           </MModal>
         ) : null
       }
     >
-      <span className="inline-flex gap-0.5 rounded-full border border-line bg-white p-0.5">
-        {["Records", "Stats", "Accounts", "Budget", "Repeat"].map((t) => (
-          <span key={t} data-demo={`tab-${t}`} className={`rounded-full px-2 py-[3px] text-[7.5px] font-bold ${s.tab === t ? "bg-ink text-paper" : ""}`}>{t}</span>
-        ))}
-      </span>
+      <MMoneyTabs active={s.tab} />
       <div className="mt-2">
         {s.tab === "Records" && (
           <div className="demo-fade">
-            <div className="grid grid-cols-3 gap-1.5">
-              {[["Income", "₹1.4L"], ["Expense", s.added ? "₹1.1L" : "₹1.1L"], ["Net", "₹32K"]].map(([k, v], i) => (
-                <div key={k} className={`rounded-lg border p-1.5 ${i === 2 ? "border-ink bg-ink text-paper" : "border-line bg-white"}`}>
-                  <p className="text-[6px] font-bold uppercase opacity-70">{k}</p>
-                  <p className="text-[11px] font-extrabold">{v}</p>
-                </div>
-              ))}
-            </div>
+            <MStats items={[["Income", "₹1.4L"], ["Expense", s.added ? "₹1.1L" : "₹1.1L"], ["Net", "₹32K"]]} />
             <MCard className="mt-1.5">
               {[...(s.added ? [["Transport", "Courier", "−₹2,400", "bad"]] : []), ["Sales", "Sale #1002 · Sana Khan", "+₹6,899", "ok"], ["Rent", "Shop rent", "−₹25,000", "bad"]].map((r, i) => (
                 <div key={r[1]} className={`flex items-center justify-between px-3 py-1.5 text-[8px] font-bold ${i ? "border-t border-line" : ""} ${r[0] === "Transport" ? "demo-in" : ""}`}>
@@ -749,11 +894,9 @@ const money = demo({
           </div>
         )}
         {s.tab === "Stats" && (
-          <div className="demo-fade grid grid-cols-[auto_1fr] items-center gap-4 rounded-[12px] border border-line bg-white p-3">
-            <span className="relative size-[88px] rounded-full" style={{ background: "conic-gradient(#161616 0 45%, #6FA8FF 45% 72%, #64748B 72% 90%, #2f9d64 90% 100%)" }}>
-              <span className="absolute inset-[16px] flex items-center justify-center rounded-full bg-white text-[9px] font-extrabold">₹1.1L</span>
-            </span>
-            <ul className="space-y-1 text-[8px] font-bold">
+          <div className="demo-fade flex items-center gap-4 rounded-[12px] border border-line bg-white p-3">
+            <MDonut label="Spent" value="₹1.1L" slices={[["Salary", 45, "#161616"], ["Rent", 27, "#6FA8FF"], ["Stock purchase", 18, "#64748B"], ["Other", 10, "#2f9d64"]]} />
+            <ul className="flex-1 space-y-1 text-[8px] font-bold">
               {[["Salary", "45%"], ["Rent", "27%"], ["Stock purchase", "18%"], ["Other", "10%"]].map(([k, v]) => (
                 <li key={k} className="flex justify-between"><span>{k}</span><span>{v}</span></li>
               ))}
@@ -779,7 +922,375 @@ const money = demo({
     { say: "Save. The account balance and the totals update at once.", at: "save", tap: true, then: (s) => ({ ...s, modal: false, added: true, toast: "Entry saved" }) },
     { say: "Stats shows where the money went, by week, month or year.", at: "tab-Stats", tap: true, then: (s) => ({ ...s, tab: "Stats", toast: null }) },
     { say: "Accounts shows what is in each account. Balances are worked out from every entry, so they can't drift.", at: "tab-Accounts", tap: true, then: (s) => ({ ...s, tab: "Accounts" }) },
-    { say: "Budget sets a monthly limit per category, and Repeat posts rent and salary by themselves.", at: "tab-Budget", tap: true },
+    { say: "Budget sets a monthly limit per category, and Repeat posts rent and salary by themselves.", at: "tab-Budget" },
+  ],
+});
+
+/* ---------------- Money Manager: Records tab ---------------- */
+
+const DAYS_IN = [3, 7, 10, 12, 14];
+
+const moneyRecords = demo({
+  title: "Money Manager: Records",
+  theme: "admin",
+  initial: { view: "list" as "list" | "calendar", modal: false, cat: false, added: false, day: false, toast: null as string | null },
+  screen: (s) => (
+    <MiniShell
+      role="accounts"
+      active="Money Manager"
+      title="Money Manager"
+      sub={MONEY_SUB}
+      action={<MBtn id="add"><Plus className="size-2.5" /> Add entry</MBtn>}
+      toast={s.toast}
+      overlay={
+        s.modal ? (
+          <MModal wide title="Add entry" footer={<><MBtn tone="light">Cancel</MBtn><MBtn id="save">Save</MBtn></>}>
+            <EntryForm amount="2,400" cat={s.cat ? "Transport" : null} />
+          </MModal>
+        ) : null
+      }
+    >
+      <MMoneyTabs active="Records" />
+      <div className="mt-2">
+        <MStats items={[["Income", "₹1.4L"], ["Expense", s.added ? "₹1.1L" : "₹1.1L"], ["Net", "₹32K"]]} />
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <span className="rounded-full border border-line bg-white px-2.5 py-[3px] text-[7.5px] font-extrabold">‹ December 2026 ›</span>
+          <MSeg items={["All", "Income", "Expense", "Transfer"]} active="All" />
+          <span className="ml-auto inline-flex gap-0.5 rounded-full border border-line bg-white p-0.5">
+            <span data-demo="v-list" className={`rounded-full px-2 py-[3px] text-[7.5px] font-bold ${s.view === "list" ? "bg-ink text-paper" : ""}`}>List</span>
+            <span data-demo="v-cal" className={`rounded-full px-2 py-[3px] text-[7.5px] font-bold ${s.view === "calendar" ? "bg-ink text-paper" : ""}`}>Calendar</span>
+          </span>
+        </div>
+        {s.view === "list" ? (
+          <MCard className="demo-fade mt-1.5 overflow-hidden">
+            <p className="flex justify-between bg-paper px-3 py-1 text-[7px] font-bold text-slate">Mon, 14 Dec <span><span className="text-[#14532d]">+₹6,899</span> <span className="text-[#8c1d18]">−₹{s.added ? "27,400" : "25,000"}</span></span></p>
+            {[...(s.added ? [["Transport", "Courier for the Delhi order · Cash in hand", "−₹2,400", "bad", ""]] : []), ["Sales", "Sale #1002 · Sana Khan · UPI wallet", "+₹6,899", "ok", "Sale"], ["Rent", "Shop rent · Bank account", "−₹25,000", "bad", "Repeat"]].map((r) => (
+              <div key={r[0]} data-demo={r[4] === "Sale" ? "row-sale" : undefined} className={`flex items-center justify-between border-t border-line px-3 py-1.5 text-[8px] font-bold ${r[0] === "Transport" ? "demo-in" : ""}`}>
+                <span>
+                  <span className="flex items-center gap-1">{r[0]} {r[4] && <MBadge tone={r[4] === "Sale" ? "accent" : "plain"}>{r[4]}</MBadge>}</span>
+                  <span className="block text-[6.5px] font-semibold text-slate">{r[1]}</span>
+                </span>
+                <span className={r[3] === "ok" ? "text-[#14532d]" : "text-[#8c1d18]"}>{r[2]}</span>
+              </div>
+            ))}
+          </MCard>
+        ) : (
+          <MCard className="demo-fade mt-1.5 p-1.5">
+            <div className="grid grid-cols-7 gap-0.5 text-center text-[5.5px] font-bold uppercase text-slate">
+              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <span key={d}>{d}</span>)}
+            </div>
+            <div className="grid grid-cols-7 gap-0.5">
+              <span />
+              {Array.from({ length: 20 }).map((_, i) => {
+                const d = i + 1;
+                const has = DAYS_IN.includes(d);
+                const sel = s.day && d === 14;
+                return (
+                  <span key={d} data-demo={d === 14 ? "day-14" : undefined} className={`flex h-[24px] flex-col items-center rounded border text-[6.5px] font-extrabold ${sel ? "border-ink bg-ink text-paper" : d === 14 ? "border-sky bg-[#eef4ff]" : "border-transparent"}`}>
+                    {d}
+                    {has && <span className={`text-[5px] font-bold ${sel ? "text-[#7fd4a8]" : "text-[#14532d]"}`}>₹{d}K</span>}
+                    {d === 14 && <span className={`text-[5px] font-bold ${sel ? "text-[#ff8a80]" : "text-[#8c1d18]"}`}>₹27K</span>}
+                  </span>
+                );
+              })}
+            </div>
+          </MCard>
+        )}
+      </div>
+    </MiniShell>
+  ),
+  beats: [
+    { say: "Records shows this month's income, expense and net, then every entry, day by day. Use the arrows to change the month.", ms: 3200 },
+    { say: "Paid sales and refunds come in by themselves, marked Sale or Refund. They are locked: change them from Sales or Returns.", at: "row-sale", ms: 3200 },
+    { say: "Tap Add entry to record an expense, income or a transfer.", at: "add", tap: true, then: (s) => ({ ...s, modal: true }) },
+    { say: "Type the amount and date, pick the account and a category.", at: "cat", tap: true, then: (s) => ({ ...s, cat: true }) },
+    { say: "Tap Save. The totals and the account balance update at once. Tap an entry later to change or delete it.", at: "save", tap: true, then: (s) => ({ ...s, modal: false, added: true, toast: "Entry saved" }) },
+    { say: "Tap Calendar to see each day's income in green and expense in red.", at: "v-cal", tap: true, then: (s) => ({ ...s, toast: null, view: "calendar" as const }) },
+    { say: "Tap a day to see its entries, or to add one on that date.", at: "day-14", tap: true, then: (s) => ({ ...s, day: true }) },
+  ],
+});
+
+/* ---------------- Money Manager: Stats tab ---------------- */
+
+const BARS_MONTH = [3, 0, 6, 2, 0, 8, 4, 0, 5, 7, 1, 0, 9, 6];
+const BARS_YEAR = [40, 55, 38, 62, 70, 52, 66, 58, 74, 80, 68, 90];
+
+const moneyStats = demo({
+  title: "Money Manager: Stats",
+  theme: "admin",
+  initial: { period: "Monthly", what: "Expense" },
+  screen: (s) => {
+    const year = s.period === "Yearly";
+    const bars = year ? BARS_YEAR : BARS_MONTH;
+    const max = Math.max(...bars);
+    const slices: [string, number, string][] =
+      s.what === "Expense"
+        ? [["Salary", 45, "#161616"], ["Rent", 27, "#6FA8FF"], ["Stock purchase", 18, "#64748B"], ["Transport", 10, "#2f9d64"]]
+        : [["Sales", 92, "#161616"], ["Other income", 8, "#6FA8FF"]];
+    return (
+      <MiniShell role="accounts" active="Money Manager" title="Money Manager" sub={MONEY_SUB} action={<MBtn><Plus className="size-2.5" /> Add entry</MBtn>}>
+        <MMoneyTabs active="Stats" />
+        <div className="mt-2 flex items-center gap-1.5">
+          <MSeg items={["Weekly", "Monthly", "Yearly"]} active={s.period} idPrefix="p" />
+          <span className="rounded-full border border-line bg-white px-2.5 py-[3px] text-[7.5px] font-extrabold">‹ {year ? "2026" : "December 2026"} ›</span>
+        </div>
+        <div className="mt-1.5"><MStats items={year ? [["Income", "₹16.2L"], ["Expense", "₹12.9L"], ["Net", "₹3.3L"]] : [["Income", "₹1.4L"], ["Expense", "₹1.1L"], ["Net", "₹32K"]]} /></div>
+        <div className="mt-1.5 grid grid-cols-[1.2fr_1fr] gap-1.5">
+          <MCard id="bars" className="p-2">
+            <p className="text-[8px] font-extrabold">{year ? "Each month" : "Each day of the month"}</p>
+            <p className="mt-0.5 flex gap-2 text-[6px] font-bold text-slate">
+              <span className="flex items-center gap-0.5"><span className="size-1.5 rounded-sm bg-[#2f9d64]" /> Income</span>
+              <span className="flex items-center gap-0.5"><span className="size-1.5 rounded-sm bg-[#c0554f]" /> Expense</span>
+            </p>
+            <div className="mt-1 flex h-[70px] items-end gap-[2px] border-b border-line">
+              {bars.map((v, i) => (
+                <span key={`${s.period}-${i}`} className="flex h-full flex-1 items-end gap-px">
+                  <span className="w-full rounded-t-[2px] bg-[#2f9d64] transition-[height] duration-500" style={{ height: `${(v / max) * 100}%` }} />
+                  <span className="w-full rounded-t-[2px] bg-[#c0554f] transition-[height] duration-500" style={{ height: `${((v * 0.7 + (i % 3)) / max) * 100}%` }} />
+                </span>
+              ))}
+            </div>
+          </MCard>
+          <MCard id="cats" className="p-2">
+            <p className="flex items-center justify-between text-[8px] font-extrabold">By category <MSeg items={["Expense", "Income"]} active={s.what} idPrefix="w" /></p>
+            <div className="mt-1.5 flex items-center gap-2">
+              <MDonut size={62} label={s.what === "Expense" ? "Spent" : "Earned"} value={s.what === "Expense" ? "₹1.1L" : "₹1.4L"} slices={slices} />
+              <ul className="flex-1 space-y-0.5 text-[6.5px] font-bold">
+                {slices.map(([k, v, c]) => (
+                  <li key={k} className="flex items-center gap-1"><span className="size-1.5 rounded-sm" style={{ background: c }} /><span className="flex-1 truncate">{k}</span>{v}%</li>
+                ))}
+              </ul>
+            </div>
+          </MCard>
+        </div>
+      </MiniShell>
+    );
+  },
+  beats: [
+    { say: "Stats compares money in and out for a week, a month or a year. The arrows move to the previous or next one.", ms: 3200 },
+    { say: "Green bars are income and red bars are expense, for each day of the month.", at: "bars" },
+    { say: "Tap Yearly to see each month of the year.", at: "p-Yearly", tap: true, then: (s) => ({ ...s, period: "Yearly" }) },
+    { say: "By category shows where the money went, biggest first.", at: "cats" },
+    { say: "Tap Income to see where the money came from.", at: "w-Income", tap: true, then: (s) => ({ ...s, what: "Income" }) },
+  ],
+});
+
+/* ---------------- Money Manager: Accounts tab ---------------- */
+
+const moneyAccounts = demo({
+  title: "Money Manager: Accounts",
+  theme: "admin",
+  initial: { modal: null as null | "transfer" | "account", moved: false, toast: null as string | null },
+  screen: (s) => {
+    const rows: [string, string, [string, string, string][]][] = [
+      ["Cash", "cash", [["Cash in hand", s.moved ? "₹17,600" : "₹27,600", s.moved ? "−₹10,000" : "−₹0"]]],
+      ["Bank", "bank", [["Bank account", s.moved ? "₹1,22,400" : "₹1,12,400", s.moved ? "+₹10,000" : "+₹0"]]],
+      ["Wallet / UPI", "upi", [["UPI wallet", "₹14,300", "+₹0"]]],
+    ];
+    return (
+      <MiniShell
+        role="accounts"
+        active="Money Manager"
+        title="Money Manager"
+        sub={MONEY_SUB}
+        action={<MBtn><Plus className="size-2.5" /> Add entry</MBtn>}
+        toast={s.toast}
+        overlay={
+          s.modal === "transfer" ? (
+            <MModal wide title="Add entry" footer={<><MBtn tone="light">Cancel</MBtn><MBtn id="save-t">Save</MBtn></>}>
+              <MSeg items={["Expense", "Income", "Transfer"]} active="Transfer" />
+              <div className="mt-2 grid grid-cols-2 gap-1.5">
+                <MField label="Amount (₹)" value="10,000" />
+                <MField label="Date" value="14 Dec 2026" />
+              </div>
+              <div className="mt-1.5 grid grid-cols-[1fr_auto_1fr] items-end gap-1.5">
+                <MField label="From account" value="Cash in hand" />
+                <ArrowRight className="mb-1.5 size-3 text-slate" />
+                <MField label="To account" value="Bank account" />
+              </div>
+              <div className="mt-1.5"><MField label="Note (optional)" value="Cash for the bank" /></div>
+            </MModal>
+          ) : s.modal === "account" ? (
+            <MModal title="Add account" footer={<><MBtn tone="light">Cancel</MBtn><MBtn>Save</MBtn></>}>
+              <MField label="Name" placeholder="e.g. HDFC current account" focus />
+              <p className="mb-1 mt-1.5 text-[7.5px] font-bold">Type</p>
+              <MSeg items={["Cash", "Bank", "Wallet / UPI", "Card"]} active="Bank" />
+              <div className="mt-1.5"><MField label="Opening balance (₹)" value="0" hint="What was in the account when you started." /></div>
+            </MModal>
+          ) : null
+        }
+      >
+        <MMoneyTabs active="Accounts" />
+        <div data-demo="total" className="mt-2 flex items-center gap-2 rounded-[12px] bg-ink p-2.5 text-paper">
+          <span className="flex-1">
+            <span className="block text-[6.5px] font-bold uppercase tracking-[0.1em] text-mist">Total in all accounts</span>
+            <span className="block text-[14px] font-extrabold">₹1,54,300</span>
+          </span>
+          <MBtn id="transfer" tone="accent"><ArrowLeftRight className="size-2.5" /> Transfer</MBtn>
+          <MBtn id="add-acc" tone="light"><Plus className="size-2.5" /> Account</MBtn>
+        </div>
+        <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+          {rows.map(([g, id, list]) => (
+            <MCard key={g} id={`g-${id}`}>
+              <p className="border-b border-line px-2.5 py-1.5 text-[8px] font-extrabold">{g}</p>
+              {list.map(([n, bal, m]) => (
+                <div key={n} className="px-2.5 py-1.5">
+                  <p className="flex items-center justify-between text-[8px] font-extrabold">{n} <Pencil className="size-2.5" /></p>
+                  <p className="text-[11px] font-extrabold">{bal}</p>
+                  <p className="text-[6.5px] font-semibold text-slate">This month: {m}</p>
+                </div>
+              ))}
+            </MCard>
+          ))}
+        </div>
+      </MiniShell>
+    );
+  },
+  beats: [
+    { say: "Accounts shows every place you keep money, like cash, bank and UPI, with its balance today.", ms: 3000 },
+    { say: "Tap Transfer to move money between your own accounts, for example cash into the bank.", at: "transfer", tap: true, then: (s) => ({ ...s, modal: "transfer" as const }) },
+    { say: "Pick the amount, the account it leaves and the account it goes into. Tap Save.", at: "save-t", tap: true, then: (s) => ({ ...s, modal: null, moved: true, toast: "Entry saved" }) },
+    { say: "Cash goes down and Bank goes up. A transfer is not income or expense, so the total stays the same.", at: "total", then: (s) => ({ ...s, toast: null }), ms: 3200 },
+    { say: "Tap Account to add another account with its opening balance. The pencil edits one or turns it off.", at: "add-acc", tap: true, then: (s) => ({ ...s, modal: "account" as const }) },
+    { say: "A balance is the opening balance plus money in, minus money out. It is worked out every time, so it can't drift.", ms: 3200, then: (s) => ({ ...s, modal: null }) },
+  ],
+});
+
+/* ---------------- Money Manager: Budget tab ---------------- */
+
+const moneyBudget = demo({
+  title: "Money Manager: Budget",
+  theme: "admin",
+  initial: { modal: false, typed: false, added: false, toast: null as string | null },
+  screen: (s) => {
+    const rows: [string, string, string, number, "ink" | "warn" | "bad"][] = [
+      ["Transport", "₹6,400", "₹8,000", 80, "ink"],
+      ["Marketing", "₹9,800", "₹10,000", 98, "warn"],
+      ["Packaging", "₹3,100", "₹2,500", 100, "bad"],
+      ...(s.added ? [["Repairs", "₹0", "₹3,000", 0, "ink"] as [string, string, string, number, "ink"]] : []),
+    ];
+    return (
+      <MiniShell
+        role="accounts"
+        active="Money Manager"
+        title="Money Manager"
+        sub={MONEY_SUB}
+        action={<MBtn><Plus className="size-2.5" /> Add entry</MBtn>}
+        toast={s.toast}
+        overlay={
+          s.modal ? (
+            <MModal title="Monthly budget: Repairs" footer={<><MBtn tone="light">Cancel</MBtn><MBtn id="save-b">Save</MBtn></>}>
+              <MField id="amount" label="Amount per month (₹)" value={s.typed ? "3,000" : ""} placeholder="0" focus={!s.typed} hint="Applies to every month. Spending is counted from the 1st to the last day of each month." />
+            </MModal>
+          ) : null
+        }
+      >
+        <MMoneyTabs active="Budget" />
+        <div className="mt-2 flex items-center gap-1.5">
+          <span data-demo="period" className="rounded-full border border-line bg-white px-2.5 py-[3px] text-[7.5px] font-extrabold">‹ December 2026 ›</span>
+          <MBtn id="cats" tone="light" className="ml-auto"><Settings2 className="size-2.5" /> Categories</MBtn>
+        </div>
+        <MCard id="total" className="mt-1.5 p-2.5">
+          <p className="flex items-start justify-between">
+            <span>
+              <span className="block text-[6.5px] font-bold uppercase tracking-[0.1em] text-slate">Total monthly budget</span>
+              <span className="block text-[12px] font-extrabold">₹60,000</span>
+            </span>
+            <MBtn tone="light">Change</MBtn>
+          </p>
+          <div className="mt-1.5"><MProgress pct={69} /></div>
+          <p className="mt-1 text-[7.5px] font-bold">₹41,200 spent · ₹18,800 left</p>
+        </MCard>
+        <MCard className="mt-1.5">
+          <p className="border-b border-line px-2.5 py-1.5 text-[8.5px] font-extrabold">By category</p>
+          <div className="grid grid-cols-2">
+            {rows.map(([n, spent, budget, pct, tone]) => (
+              <div key={n} data-demo={`row-${n}`} className={`px-2.5 py-1.5 ${n === "Repairs" ? "demo-in" : ""}`}>
+                <p className="flex justify-between text-[7.5px] font-extrabold">
+                  {n} <span className={tone === "bad" ? "text-[#b3261e]" : ""}>{spent} <span className="font-semibold text-slate">/ {budget}</span></span>
+                </p>
+                <div className="mt-1"><MProgress pct={pct} tone={tone} /></div>
+              </div>
+            ))}
+          </div>
+          {!s.added && (
+            <div className="border-t border-line p-2">
+              <p className="mb-1 text-[6px] font-bold uppercase tracking-[0.1em] text-slate">Add a budget for</p>
+              <div className="flex gap-1">
+                {["Rent", "Salary", "Repairs", "Other"].map((c) => (
+                  <span key={c} data-demo={`add-${c}`} className="inline-flex items-center gap-0.5 rounded-full border border-line px-2 py-[3px] text-[7px] font-bold"><Plus className="size-2" /> {c}</span>
+                ))}
+              </div>
+            </div>
+          )}
+        </MCard>
+      </MiniShell>
+    );
+  },
+  beats: [
+    { say: "Budget is how much you plan to spend each month, in total and per category.", at: "total", ms: 3000 },
+    { say: "Each bar shows how much is used. Amber means close to the limit, red means over.", at: "row-Packaging", ms: 3000 },
+    { say: "To add one, tap a category under Add a budget for.", at: "add-Repairs", tap: true, then: (s) => ({ ...s, modal: true }) },
+    { say: "Type the amount per month.", at: "amount", then: (s) => ({ ...s, typed: true }) },
+    { say: "Tap Save. The budget applies to every month.", at: "save-b", tap: true, then: (s) => ({ ...s, modal: false, added: true, toast: "Budget saved" }) },
+    { say: "Use the arrows to check an earlier month. Categories adds or renames income and expense categories.", at: "cats", then: (s) => ({ ...s, toast: null }) },
+  ],
+});
+
+/* ---------------- Money Manager: Repeat tab ---------------- */
+
+const moneyRepeat = demo({
+  title: "Money Manager: Repeat",
+  theme: "admin",
+  initial: { modal: false, on: false, added: false, paused: false, toast: null as string | null },
+  screen: (s) => (
+    <MiniShell
+      role="accounts"
+      active="Money Manager"
+      title="Money Manager"
+      sub={MONEY_SUB}
+      action={<MBtn><Plus className="size-2.5" /> Add entry</MBtn>}
+      toast={s.toast}
+      overlay={
+        s.modal ? (
+          <MModal wide title="Add entry" footer={<><MBtn tone="light">Cancel</MBtn><MBtn id="save-r">Save</MBtn></>}>
+            <EntryForm amount="1,800" cat="Electricity & water" catId="Electricity & water" repeat={s.on} />
+          </MModal>
+        ) : null
+      }
+    >
+      <MMoneyTabs active="Repeat" />
+      <p className="mt-2 rounded-lg bg-white px-2.5 py-1.5 text-[7px] font-semibold text-slate">
+        Repeating entries are posted by themselves on their due date (checked every 15 minutes, and when you open Money Manager). Each date is posted only once.
+      </p>
+      <MCard className="mt-1.5">
+        <p className="flex items-center justify-between border-b border-line px-2.5 py-1.5 text-[8.5px] font-extrabold">Repeating entries <MBtn id="add-r"><Plus className="size-2.5" /> Add</MBtn></p>
+        {[
+          ...(s.added ? [["Electricity & water", "Every month", "₹1,800", "next 14 Jan 2027", "new"]] : []),
+          ["Rent", s.paused ? "Paused" : "Every month", "₹25,000", s.paused ? "next -" : "next 1 Jan 2027", "rent"],
+          ["Salary", "Every month", "₹18,000", "next 31 Dec 2026", "salary"],
+        ].map(([n, every, amt, next, id], i) => (
+          <div key={id} className={`flex items-center gap-2 px-2.5 py-1.5 ${i ? "border-t border-line" : ""} ${id === "new" ? "demo-in" : ""}`}>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1 text-[8px] font-bold">{n} <MBadge tone={every === "Paused" ? "plain" : "ok"}>{every}</MBadge></span>
+              <span className="block text-[6.5px] font-semibold text-slate">No note · {next}</span>
+            </span>
+            <span className="text-[8.5px] font-extrabold">{amt}</span>
+            <MBtn id={id === "rent" ? "pause" : undefined} tone="light">{id === "rent" && s.paused ? "Resume" : "Pause"}</MBtn>
+            <span data-demo={id === "rent" ? "del" : undefined}><Trash2 className="size-3" /></span>
+          </div>
+        ))}
+      </MCard>
+    </MiniShell>
+  ),
+  beats: [
+    { say: "Repeat holds rent, salary and other regular payments. Each one is posted by itself on its due date, only once.", ms: 3200 },
+    { say: "Tap Add.", at: "add-r", tap: true, then: (s) => ({ ...s, modal: true }) },
+    { say: "Fill in the entry as usual, then switch on Repeat this entry.", at: "repeat", tap: true, then: (s) => ({ ...s, on: true }) },
+    { say: "Pick every week, month or year. The first one is dated on the date you chose.", at: "repeat" },
+    { say: "Tap Save. The first entry is posted and the next one waits for its date.", at: "save-r", tap: true, then: (s) => ({ ...s, modal: false, added: true, toast: "Repeating entry set up" }) },
+    { say: "Tap Pause to stop one for a while, and Resume to start it again.", at: "pause", tap: true, then: (s) => ({ ...s, toast: null, paused: true }) },
+    { say: "The bin stops it for good. Entries it already posted stay in Records.", at: "del" },
   ],
 });
 
@@ -834,7 +1345,7 @@ const returns = demo({
     { say: "Tap Record return when a customer brings something back.", at: "record", tap: true, then: (s) => ({ ...s, modal: true }) },
     { say: "Find the sale by number, name or mobile and tap it.", at: "sale", tap: true, then: (s) => ({ ...s, picked: true }) },
     { say: "Set how many came back and which warehouse they go into. You can't return more than was sold.", at: "units", then: (s) => ({ ...s, units: 1 }) },
-    { say: "Tap Save return. Stock goes back up by itself.", at: "save", tap: true, then: (s) => ({ ...s, modal: false, saved: true, toast: "Return #R1 saved" }) },
+    { say: "Tap Save return. Stock goes back up by itself. A paid sale's refund is recorded in Money Manager.", at: "save", tap: true, then: (s) => ({ ...s, modal: false, saved: true, toast: "Return #R1 saved" }) },
   ],
 });
 
@@ -845,37 +1356,185 @@ const paymentModes = demo({
   theme: "admin",
   initial: { card: true, added: false, toast: null as string | null },
   screen: (s) => (
-    <MiniShell role="accounts" active="Payment modes" title="Payment modes" sub="The choices in Paid by when recording a sale." toast={s.toast}>
-      <MCard className="w-[300px]">
-        <div className="flex gap-1.5 border-b border-line p-2">
-          <div className="flex-1"><MField id="new" label="" value={s.added ? "" : "Cheque"} /></div>
-          <MBtn id="add" className="self-end">+ Add</MBtn>
+    <MiniShell role="accounts" active="Payment modes" title="Payment modes" sub="How customers pay. Each mode pays into a Money Manager account." toast={s.toast}>
+      <MCard className="w-[360px]">
+        <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5 border-b border-line p-2">
+          <MField id="new" label="" value={s.added ? "" : "Cheque"} placeholder="New mode, e.g. Cheque" />
+          <MField label="" value={s.added ? "" : "Bank account"} placeholder="Pays into…" />
+          <MBtn id="add" className="self-end"><Plus className="size-2.5" /> Add</MBtn>
         </div>
-        {[["Cash", true], ["UPI", true], ["Bank transfer", true], ["Card", s.card], ...(s.added ? [["Cheque", true]] : [])].map(([n, on]) => (
-          <div key={n as string} className={`flex items-center justify-between px-3 py-1.5 ${n === "Cheque" ? "demo-in" : ""}`}>
-            <span><span className="block text-[8.5px] font-bold">{n}</span><span className="text-[6.5px] text-slate">{on ? "On" : "Off"}</span></span>
+        {[["Cash", true, "Cash in hand"], ["UPI", true, "UPI wallet"], ["Bank transfer", true, "Bank account"], ["Card", s.card, "Bank account"], ...(s.added ? [["Cheque", true, "Bank account"]] : [])].map(([n, on, acc]) => (
+          <div key={n as string} className={`flex items-center gap-2 px-3 py-1.5 ${n === "Cheque" ? "demo-in" : ""}`}>
             <MToggle on={on as boolean} id={n === "Card" ? "card" : undefined} />
+            <span className="flex-1"><span className="block text-[8.5px] font-bold">{n}</span><span className="text-[6.5px] text-slate">{on ? "On" : "Off"}</span></span>
+            <span data-demo={n === "UPI" ? "acc" : undefined} className="w-[110px] rounded-md border border-line px-2 py-1 text-[7.5px] font-semibold">{acc}</span>
+            <Pencil className="size-2.5" />
           </div>
         ))}
       </MCard>
     </MiniShell>
   ),
   beats: [
-    { say: "Type a new payment mode and tap Add.", at: "add", tap: true, then: (s) => ({ ...s, added: true, toast: "Cheque added" }) },
+    { say: "Every way customers pay, and the Money Manager account each one pays into.", at: "acc", ms: 3000 },
+    { say: "Type a new mode, pick the account it pays into and tap Add.", at: "add", tap: true, then: (s) => ({ ...s, added: true, toast: "Cheque added" }) },
     { say: "Switch a mode off to hide it from new sales. Old sales still show it.", at: "card", tap: true, then: (s) => ({ ...s, card: false, toast: null }) },
   ],
 });
+
+/* ---------------- Help page ---------------- */
+
+const HELP_CHIPS: Record<Role, string[]> = {
+  super: ["Home", "Customers", "Sales", "Goods returns", "Money Manager", "Payment modes", "Who's online", "Access codes", "Team logins", "Login history", "Settings", "Products", "Stock", "Warehouses", "Categories & brands", "Change password", "Help", "What customers see"],
+  staff: ["Home", "Products", "Stock", "Warehouses", "Categories & brands", "Change password", "Help", "What customers see"],
+  accounts: ["Home", "Sales", "Customers", "Goods returns", "Money Manager", "Payment modes", "Change password", "Help", "What customers see"],
+};
+const ROLE_PANEL: Record<Role, string> = { super: "Super Admin", staff: "Staff", accounts: "Accounts" };
+
+const helpPage = (role: Role) => {
+  const target = role === "staff" ? "Products" : "Sales";
+  const chapters = HELP_CHIPS[role].length - 1;
+  return demo({
+    title: "Help",
+    theme: "admin",
+    initial: { jumped: false, guide: false },
+    screen: (s) => (
+      <MiniShell
+        role={role}
+        active="Help"
+        title="Help"
+        sub={`Everything you can do in the ${ROLE_PANEL[role]} panel, page by page.`}
+        action={<MBtn id="guide"><Play className="size-2.5" /> Play the short guide</MBtn>}
+        overlay={
+          s.guide ? (
+            <div className="demo-pop w-full max-w-[340px] rounded-[14px] bg-ink p-3 text-paper">
+              <p className="flex items-center justify-between text-[6.5px] font-bold uppercase tracking-[0.14em] text-sky">How to use · 1 of {chapters} <span className="text-[7.5px] normal-case tracking-normal text-mist">Skip guide</span></p>
+              <p className="mt-0.5 text-[11px] font-extrabold">Home</p>
+              <div className="mt-1.5 flex gap-1">
+                {HELP_CHIPS[role].slice(0, 4).map((c, i) => (
+                  <span key={c} className={`rounded-full px-2 py-[3px] text-[6.5px] font-bold ${i === 0 ? "bg-paper text-ink" : "bg-ink-2 text-mist"}`}>{c}</span>
+                ))}
+              </div>
+              <div className="mt-2 flex h-[80px] items-center justify-center rounded-lg bg-ink-2">
+                <span className="flex items-center gap-1 rounded-full bg-paper px-2.5 py-1 text-[7.5px] font-extrabold text-ink"><Play className="size-2.5" /> Watch: Home</span>
+              </div>
+              <p className="mt-2 flex justify-end"><span className="rounded-full bg-paper px-2.5 py-1 text-[7.5px] font-bold text-ink">Next: {HELP_CHIPS[role][1]} →</span></p>
+            </div>
+          ) : null
+        }
+      >
+        {!s.jumped ? (
+          <MCard className="demo-fade p-2.5">
+            <p className="text-[9px] font-extrabold">Jump to a page</p>
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {HELP_CHIPS[role].map((c) => (
+                <span key={c} data-demo={c === target ? "chip" : undefined} className="rounded-full border border-line bg-paper px-2 py-[3px] text-[7px] font-bold">{c}</span>
+              ))}
+            </div>
+          </MCard>
+        ) : (
+          <div className="demo-in">
+            <div className="rounded-[12px] border border-[#cfe0ff] bg-[#eef4ff] p-2.5">
+              <p className="text-[6px] font-bold uppercase tracking-[0.14em] text-[#2b5fb3]">How it works</p>
+              <p className="text-[10px] font-extrabold">{target}</p>
+              <div className="mt-1.5 grid grid-cols-[1.1fr_1fr] gap-2">
+                <div data-demo="video" className="overflow-hidden rounded-lg border border-line bg-white">
+                  <div className="flex h-[78px] items-center justify-center bg-paper">
+                    <span className="flex items-center gap-1 rounded-full bg-ink px-2.5 py-1 text-[7.5px] font-extrabold text-paper"><Play className="size-2.5" /> Watch: {target}</span>
+                  </div>
+                  <div className="flex items-center gap-1 px-2 py-1.5">
+                    <span className="h-1 flex-1 rounded-full bg-ink" />
+                    <span className="h-1 flex-1 rounded-full bg-line" />
+                    <span className="h-1 flex-1 rounded-full bg-line" />
+                    <span className="ml-1 flex gap-0.5">
+                      {["‹", "›"].map((a) => <span key={a} className="flex size-3.5 items-center justify-center rounded-full bg-paper text-[7px] font-bold">{a}</span>)}
+                    </span>
+                  </div>
+                </div>
+                <ol className="flex flex-col gap-1">
+                  {[1, 2, 3].map((n) => (
+                    <li key={n} className="flex items-center gap-1.5 rounded-md bg-white px-1.5 py-1">
+                      <span className="flex size-3 items-center justify-center rounded-full bg-ink text-[6px] font-extrabold text-paper">{n}</span>
+                      <span className="h-1 flex-1 rounded-full bg-line" />
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+            <p data-demo="open" className="mt-1.5 inline-flex items-center gap-1 px-1 text-[8px] font-bold">Open {target} <ArrowRight className="size-2.5" /></p>
+          </div>
+        )}
+      </MiniShell>
+    ),
+    beats: [
+      { say: "Help explains every page of your panel, each with a short video and the steps in words.", ms: 3000 },
+      { say: `Tap a page name to jump to it. Tap ${target}.`, at: "chip", tap: true, then: (s) => ({ ...s, jumped: true }) },
+      { say: "Tap the video to play or pause it. The arrows go one step back or forward.", at: "video", ms: 3000 },
+      { say: `Open ${target} takes you straight to that page.`, at: "open" },
+      { say: "Play the short guide replays the tour you saw on your first sign-in, one chapter per page.", at: "guide", tap: true, then: (s) => ({ ...s, guide: true }) },
+      { say: "Every page also has a How this page works button at the top with the same video and steps.", ms: 3000, then: (s) => ({ ...s, guide: false }) },
+    ],
+  });
+};
+
+/* ---------------- Change password ---------------- */
+
+const password = (role: Role) =>
+  demo({
+    title: "Change password",
+    theme: "admin",
+    initial: { open: false, typed: 0, toast: null as string | null },
+    screen: (s) => (
+      <MiniShell
+        role={role}
+        menu
+        active="Home"
+        title={`Hello, ${NAME[role]}`}
+        sub={role === "staff" ? "Products, photos and stock for all warehouses." : role === "accounts" ? "Record sales and returns, and keep the books." : "Everything at a glance."}
+        toast={s.toast}
+        overlay={
+          s.open ? (
+            <MModal title="Change password">
+              <div className="flex flex-col gap-1.5">
+                <MField id="cur" label="Current password" value={s.typed >= 1 ? "••••••••" : ""} focus={s.typed === 0} />
+                <MField id="new" label="New password" value={s.typed >= 2 ? "••••••••••" : ""} hint="At least 8 characters." />
+                <MField label="New password again" value={s.typed >= 2 ? "••••••••••" : ""} />
+                <MToggle id="others" on label="Log out my other devices" />
+              </div>
+              <div className="mt-2.5 flex justify-end gap-1.5">
+                <MBtn tone="light">Cancel</MBtn>
+                <MBtn id="save">Change password</MBtn>
+              </div>
+            </MModal>
+          ) : null
+        }
+      >
+        <Quick items={role === "staff" ? ["Add product", "Add stock"] : ["Record sale", "Record return", "Add expense"]} />
+      </MiniShell>
+    ),
+    beats: [
+      { say: "Change password is at the bottom of the menu. On a phone, tap the menu button (or More) first.", at: "menu-Change password", tap: true, then: (s) => ({ ...s, open: true }) },
+      { say: "Type the password you use now.", at: "cur", then: (s) => ({ ...s, typed: 1 }) },
+      { say: "Type the new password twice. Use at least 8 characters that are hard to guess.", at: "new", then: (s) => ({ ...s, typed: 2 }) },
+      { say: "Leave Log out my other devices on, so any other phone or computer must sign in again.", at: "others" },
+      { say: "Tap Change password. Next time you sign in, use the new one.", at: "save", tap: true, then: (s) => ({ ...s, open: false, toast: "Password changed" }) },
+      role === "super"
+        ? { say: "You can also change it in Settings, under Your login.", at: "nav-Settings", then: (s) => ({ ...s, toast: null }) }
+        : { say: "Forgot your password? Ask the Super Admin to set a new one for you in Team logins.", ms: 3000, then: (s) => ({ ...s, toast: null }) },
+    ],
+  });
 
 /* ---------------- Customer side ---------------- */
 
 export const customerDemo = demo({
   title: "Browse and enquire",
   theme: "customer",
-  initial: { list: [] as string[], product: false, qty: null as number | null, side: false, wa: false, toast: null as string | null },
+  initial: { brand: null as string | null, tab: "All", list: [] as string[], product: false, qty: null as number | null, side: false, wa: false, toast: null as string | null },
   screen: (s) => (
     <MiniCatalogue
       listCount={s.list.length}
       inList={s.list}
+      brand={s.brand}
+      tab={s.tab}
       toast={s.toast}
       overlay={
         s.product ? (
@@ -892,7 +1551,7 @@ export const customerDemo = demo({
               </div>
               <div className="mt-2 grid grid-cols-2 gap-1.5">
                 <span data-demo="add-list" className="rounded-full border border-line-dark py-1.5 text-center text-[8px] font-bold">Add to my list</span>
-                <span className="rounded-full bg-paper py-1.5 text-center text-[8px] font-bold text-ink">WhatsApp</span>
+                <span className="inline-flex items-center justify-center gap-1 rounded-full bg-paper py-1.5 text-[8px] font-bold text-ink"><MessageCircle className="size-2.5" /> WhatsApp</span>
               </div>
             </div>
           </div>
@@ -904,8 +1563,8 @@ export const customerDemo = demo({
             </div>
             <div data-demo="wa-msg" className="m-2.5 ml-auto w-[240px] rounded-lg bg-[#d9fdd3] p-2 text-[7.5px] leading-snug">
               Hi VK Watches, I&apos;d like to enquire about these 2 watches:<br />
-              1. <b>Meridian Pulse S</b> (VK-4001)<br />&nbsp;&nbsp;₹3,500 · quantity not decided<br />&nbsp;&nbsp;vkwatches.in/catalogue?p=VK-4001<br />
-              2. <b>Northline Field 42</b> (VK-2210)<br />&nbsp;&nbsp;₹6,100 × 2 = ₹12,200<br />&nbsp;&nbsp;vkwatches.in/catalogue?p=VK-2210<br />
+              1. <b>Northline Field 42</b> (VK-2210)<br />&nbsp;&nbsp;₹6,100 × 2 = ₹12,200<br />&nbsp;&nbsp;vkwatches.in/catalogue?p=VK-2210<br />
+              2. <b>Vantage Panda Chrono 40</b> (VK-5120)<br />&nbsp;&nbsp;₹8,600 · quantity not decided<br />&nbsp;&nbsp;vkwatches.in/catalogue?p=VK-5120<br />
               Name: Rahul Sharma
             </div>
             <div className="flex items-center gap-1.5 bg-[#f0f2f5] px-2.5 py-1.5">
@@ -920,14 +1579,14 @@ export const customerDemo = demo({
           <div className="flex h-full flex-col">
             <p className="text-[12px] font-extrabold">My list</p>
             <p className="text-[7.5px] text-mist">2 watches</p>
-            {[["Pulse S", IMG.smart, null], ["Field 42", IMG.field, 2]].map(([n, img, q]) => (
+            {[["Field 42", IMG.field, 2], ["Panda Chrono 40", IMG.chrono, null]].map(([n, img, q]) => (
               <div key={n as string} className="mt-1.5 flex items-center gap-2 rounded-lg border border-line-dark bg-ink p-1.5">
                 <MThumb src={img as string} size={30} />
                 <span className="flex-1 text-[8.5px] font-bold">{n}</span>
                 <MQty value={q as number | null} idPrefix={`l-${n}`} />
               </div>
             ))}
-            <p className="mt-2 text-[7px] text-mist">Quantity is optional. Leave it empty if you&apos;re not sure.</p>
+            <p className="mt-2 text-[7px] text-mist">Quantity is optional. Set it for watches you know you want, leave the rest empty.</p>
             <div className="mt-auto">
               <p className="flex justify-between text-[8px] font-semibold text-mist">Estimated total, 2 pieces <span className="text-[10px] font-extrabold text-paper">₹12,200</span></p>
               <span data-demo="send" className="mt-1.5 flex items-center justify-center gap-1 rounded-full bg-paper py-2 text-[8.5px] font-bold text-ink">
@@ -940,14 +1599,18 @@ export const customerDemo = demo({
     />
   ),
   beats: [
-    { say: "This is the catalogue. Pick a category at the top, or search by name or code.", ms: 2800 },
-    { say: "Tap + on any watch to add it to your list.", at: "add-w1", tap: true, then: (s) => ({ ...s, list: ["w1"], toast: "Pulse S added to your list" }) },
-    { say: "Tap a watch to see its photos, details and price.", at: "card-w2", tap: true, then: (s) => ({ ...s, toast: null, product: true }) },
+    { say: "Welcome to the catalogue. Brands are at the top, categories below, and every watch shows your price.", ms: 3000 },
+    { say: "Tap a brand to see only its watches.", at: "brand-Northline", tap: true, then: (s) => ({ ...s, brand: "Northline" }) },
+    { say: "Pick a category to narrow it down: Unisex, Men, Women or Premium Range. You can also search by name or code.", at: "cat-Men", tap: true, then: (s) => ({ ...s, tab: "Men" }) },
+    { say: "Tap a watch to see its photos, details and price.", at: "card-w2", tap: true, then: (s) => ({ ...s, product: true }) },
     { say: "Quantity is optional. Tap + if you know how many you want.", at: "q-plus", tap: true, then: (s) => ({ ...s, qty: 2 }) },
-    { say: "Tap Add to my list.", at: "add-list", tap: true, then: (s) => ({ ...s, product: false, list: ["w1", "w2"], toast: "Field 42 added to your list" }) },
+    { say: "Tap Add to my list. WhatsApp sends just this watch instead.", at: "add-list", tap: true, then: (s) => ({ ...s, product: false, list: ["w2"], toast: "Field 42 added to your list" }) },
+    { say: "Tap All brands to see every brand again.", at: "brand-All brands", tap: true, then: (s) => ({ ...s, toast: null, brand: null }) },
+    { say: "Or tap + on any watch to add it straight to your list.", at: "add-w3", tap: true, then: (s) => ({ ...s, list: ["w2", "w3"], toast: "Panda Chrono 40 added to your list" }) },
     { say: "Your list button shows how many you've picked. Tap it.", at: "list-btn", tap: true, then: (s) => ({ ...s, toast: null, side: true }) },
     { say: "Change quantities or remove watches, then tap Send list on WhatsApp.", at: "send", tap: true, then: (s) => ({ ...s, side: false, wa: true }) },
     { say: "WhatsApp opens with every watch, code, price, quantity and link typed for you. Just press send.", at: "wa-send", ms: 3600 },
+    { say: "The clock shows the time left in your 2-hour visit. Tap Log out when you're done.", at: "timer", then: (s) => ({ ...s, wa: false }), ms: 3200 },
   ],
 });
 
@@ -956,6 +1619,11 @@ export const customerDemo = demo({
 const BY_SLUG: Record<string, AnyDemo> = {
   customers,
   money,
+  "money-records": moneyRecords,
+  "money-stats": moneyStats,
+  "money-accounts": moneyAccounts,
+  "money-budget": moneyBudget,
+  "money-repeat": moneyRepeat,
   online,
   codes,
   team,
@@ -970,9 +1638,13 @@ const BY_SLUG: Record<string, AnyDemo> = {
   "payment-modes": paymentModes,
 };
 
-const HOME: Record<Role, AnyDemo> = { super: home("super"), staff: home("staff"), accounts: home("accounts") };
+const PER_ROLE: Record<string, Record<Role, AnyDemo>> = {
+  home: { super: homeSuper, staff: homeStaff, accounts: homeAccounts },
+  help: { super: helpPage("super"), staff: helpPage("staff"), accounts: helpPage("accounts") },
+  password: { super: password("super"), staff: password("staff"), accounts: password("accounts") },
+};
 
+/** The walkthrough for a help key (page slug, Money tab key, "help" or "password") as this role sees it. */
 export function demoFor(slug: string, role: Role): AnyDemo | null {
-  if (slug === "home") return HOME[role];
-  return BY_SLUG[slug] ?? null;
+  return PER_ROLE[slug]?.[role] ?? BY_SLUG[slug] ?? null;
 }
