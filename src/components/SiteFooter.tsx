@@ -4,7 +4,7 @@ import { MessageCircle, Phone } from "lucide-react";
 import { useSettings } from "@/lib/admin/db";
 import { formatPhone, telHref } from "@/lib/settings";
 
-export function SiteFooter({ tone = "dark" }: { tone?: "dark" | "light" }) {
+export function SiteFooter({ tone = "dark", contact = true }: { tone?: "dark" | "light"; contact?: boolean }) {
   const s = useSettings();
   const muted = tone === "dark" ? "text-mist" : "text-slate";
   const strong = tone === "dark" ? "text-paper" : "text-ink";
@@ -15,8 +15,8 @@ export function SiteFooter({ tone = "dark" }: { tone?: "dark" | "light" }) {
 
   return (
     <footer className={`shell relative z-10 pb-6 pt-8 text-sm ${muted}`}>
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-2">
+      <div className={`flex flex-col gap-5 sm:flex-row sm:items-center ${contact ? "sm:justify-between" : "sm:justify-center"}`}>
+        {contact && <div className="flex flex-wrap gap-2">
           <a
             href={telHref(s.phone)}
             className={`inline-flex items-center gap-2 rounded-full border px-4 py-2.5 font-semibold transition-colors ${chip} ${strong}`}
@@ -33,8 +33,8 @@ export function SiteFooter({ tone = "dark" }: { tone?: "dark" | "light" }) {
             <MessageCircle className="size-4" aria-hidden />
             WhatsApp
           </a>
-        </div>
-        <div className="flex flex-col gap-1 text-center sm:items-end sm:text-right">
+        </div>}
+        <div className={`flex flex-col gap-1 text-center ${contact ? "sm:items-end sm:text-right" : ""}`}>
           <span>© {new Date().getFullYear()} {s.businessName}. All rights reserved.</span>
           <span>
             Made by{" "}
