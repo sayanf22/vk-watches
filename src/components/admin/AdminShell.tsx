@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CircleHelp, Eye, LogOut, Menu, MoreHorizontal, X } from "lucide-react";
+import { CircleHelp, Eye, KeyRound, LogOut, Menu, MoreHorizontal, X } from "lucide-react";
 import { signOut, useAdminSession, type AdminSession } from "@/lib/admin/auth";
 import { housekeep, ROLE_LABEL } from "@/lib/admin/db";
 import { Wordmark } from "@/components/brand/Logo";
 import { ADMIN_BASE, BOTTOM, canOpen, NAV, NAV_GROUPS, navFor, type NavItem } from "./nav";
+import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { Guide, OPEN_GUIDE_EVENT, useGuideAutoOpen } from "./Guide";
 import { Toaster } from "./ui";
 
@@ -38,6 +39,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 function Panel({ session, path, children }: { session: AdminSession; path: string; children: React.ReactNode }) {
   const items = navFor(session.role);
   const [guideOpen, setGuideOpen] = useGuideAutoOpen(session.role);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -58,7 +60,7 @@ function Panel({ session, path, children }: { session: AdminSession; path: strin
     <div className="min-h-dvh bg-paper text-ink">
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[17.5rem] flex-col bg-ink text-paper lg:flex">
-        <SideContent session={session} items={items} path={path} onGuide={() => setGuideOpen(true)} />
+        <SideContent session={session} items={items} path={path} onGuide={() => setGuideOpen(true)} onPassword={() => setPasswordOpen(true)} />
       </aside>
 
       {/* Phone / tablet top bar */}
@@ -99,6 +101,10 @@ function Panel({ session, path, children }: { session: AdminSession; path: strin
             onGuide={() => {
               drawer.current?.close();
               setGuideOpen(true);
+            }}
+            onPassword={() => {
+              drawer.current?.close();
+              setPasswordOpen(true);
             }}
           />
         </div>
@@ -145,12 +151,25 @@ function Panel({ session, path, children }: { session: AdminSession; path: strin
       </nav>
 
       <Guide role={session.role} open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <ChangePasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} />
       <Toaster />
     </div>
   );
 }
 
-function SideContent({ session, items, path, onGuide }: { session: AdminSession; items: NavItem[]; path: string; onGuide: () => void }) {
+function SideContent({
+  session,
+  items,
+  path,
+  onGuide,
+  onPassword,
+}: {
+  session: AdminSession;
+  items: NavItem[];
+  path: string;
+  onGuide: () => void;
+  onPassword: () => void;
+}) {
   const link = (n: NavItem) => {
     const active = path === n.href || path.startsWith(`${n.href}/`);
     const Icon = n.icon;
@@ -194,7 +213,10 @@ function SideContent({ session, items, path, onGuide }: { session: AdminSession;
         <button type="button" onClick={onGuide} className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.92rem] font-semibold text-paper hover:bg-ink-3">
           <CircleHelp className="size-[1.1rem]" aria-hidden /> How to use
         </button>
-        <button type="button" onClick={signOut} className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.92rem] font-semibold text-paper hover:bg-ink-3">
+        <button type="button" onClick={onPassword} className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.92rem] font-semibold text-paper hover:bg-ink-3">
+          <KeyRound className="size-[1.1rem]" aria-hidden /> Change password
+        </button>
+        <button type="button" onClick={() => void signOut()} className="flex items-center gap-3 rounded-xl px-3 py-2 text-[0.92rem] font-semibold text-paper hover:bg-ink-3">
           <LogOut className="size-[1.1rem]" aria-hidden /> Log out
         </button>
       </div>

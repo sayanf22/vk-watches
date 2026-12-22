@@ -1,0 +1,10 @@
+# Local test values for `wrangler dev`. Copy to .dev.vars (gitignored) and fill in.
+# In production these are Worker secrets (set in the Cloudflare dashboard), never in the repo.
+
+# 64 hex characters, mixed into every password hash. Never change it after launch
+# (every stored password would stop working).
+PASSWORD_PEPPER=<64 hex chars>
+
+# Used once, for the Super Admin's first sign-in; the password is then stored as a hash
+# and this value is ignored. At least 12 characters.
+SUPER_ADMIN_INITIAL_PASSWORD=<at least 12 chars>

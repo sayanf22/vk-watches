@@ -7,7 +7,6 @@
  * from the session cookie and returns only that price and a sold-out flag, so a
  * reseller's browser never receives wholesale prices or stock counts.
  */
-import { mockPriceView } from "./access";
 import { CORE_CATEGORIES, nameOf, readDB, totalStock } from "./admin/db";
 import type { Catalogue, CatalogueProduct } from "./types";
 
@@ -21,7 +20,8 @@ export async function getCatalogue(): Promise<Catalogue> {
 /** preview = an admin looking at the catalogue: shows all three prices. */
 export function buildCatalogue(preview = false): Catalogue {
   const db = readDB();
-  const view = preview ? "regular" : mockPriceView();
+  // Temporary until GET /api/catalogue (stage 3) picks the price from the session on the server.
+  const view = "regular";
   const now = Date.now();
   const products: CatalogueProduct[] = db.products
     .filter((p) => !p.hidden)

@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, KeyRound, UserRound } from "lucide-react";
 import {
   checkAccessCode,
   clearGateNotice,
   enterCatalogue,
-  getCustomerSession,
   isValidMobile,
   normaliseCode,
   readGateNotice,
+  serverSessionSnapshot,
+  sessionSnapshot,
   subscribeSession,
   takeNext,
 } from "@/lib/access";
@@ -31,11 +32,16 @@ export function AccessGate() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const notice = useSyncExternalStore(subscribeSession, readGateNotice, () => null);
+  const session = useSyncExternalStore(subscribeSession, sessionSnapshot, serverSessionSnapshot);
+  const checked = useRef(false);
 
-  // Already inside in this browser tab: go straight to the catalogue (or the watch link they opened).
+  // Already inside in this browser: go straight to the catalogue (or the watch link they opened).
+  // Only for the first answer from the server, so a fresh entry still shows the welcome step.
   useEffect(() => {
-    if (getCustomerSession()) router.replace(takeNext());
-  }, [router]);
+    if (session === undefined || checked.current) return;
+    checked.current = true;
+    if (session) router.replace(takeNext());
+  }, [session, router]);
 
   async function submitCode(e: React.FormEvent) {
     e.preventDefault();

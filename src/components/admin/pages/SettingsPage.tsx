@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { endSessions, resetDemoData, useDB, writeDB } from "@/lib/admin/db";
+import { resetDemoData, useDB, writeDB } from "@/lib/admin/db";
 import { digits10, formatPhone } from "@/lib/settings";
-import { useAdminSession } from "@/lib/admin/auth";
+import { changePassword, useAdminSession } from "@/lib/admin/auth";
 import { Button, Card, CardHeader, ConfirmButton, Field, Input, PageHeader, Toggle, toast } from "../ui";
 
 export function SettingsPage() {
@@ -66,25 +66,26 @@ function ContactForm() {
 }
 
 function PasswordForm() {
-  const db = useDB()!;
   const me = useAdminSession();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
   const [logoutOthers, setLogoutOthers] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const save = () => {
-    if (current !== db.superAdmin.password) return setError("Your current password is wrong.");
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (busy) return;
+    if (!current) return setError("Enter your current password.");
     if (next.length < 8) return setError("New password needs at least 8 characters.");
     if (next !== again) return setError("The two new passwords don't match.");
-    writeDB((d) => {
-      d.superAdmin.password = next;
-    });
-    if (logoutOthers && me) endSessions((s) => s.kind === "super" && s.id !== me.sessionId);
+    setBusy(true);
+    setError(null);
+    const r = await changePassword({ current, next, logoutOthers });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
     setCurrent("");
     setNext("");
     setAgain("");
-    setError(null);
     toast("Password changed");
   };
   return (
@@ -92,7 +93,7 @@ function PasswordForm() {
       <CardHeader title="Your login" />
       <div className="flex flex-col gap-5 p-5">
         <Field label="Login email" hint="This is the Super Admin login.">
-          <Input value={db.superAdmin.email} disabled />
+          <Input value={me?.login ?? ""} disabled />
         </Field>
         <Field label="Current password">
           <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
@@ -108,7 +109,9 @@ function PasswordForm() {
         <Toggle checked={logoutOthers} onChange={setLogoutOthers} label="Log out my other devices" />
         {error && <p className="text-sm font-semibold text-[#b3261e]">{error}</p>}
         <div className="flex justify-end">
-          <Button onClick={save}>Change password</Button>
+          <Button onClick={() => void save()} disabled={busy}>
+            {busy ? "Saving…" : "Change password"}
+          </Button>
         </div>
       </div>
     </Card>

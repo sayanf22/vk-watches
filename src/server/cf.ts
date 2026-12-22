@@ -1,0 +1,67 @@
+/**
+ * Minimal hand-written types for the Cloudflare bindings this Worker uses.
+ * Kept local (no @cloudflare/workers-types globals) so they never clash with the DOM lib.
+ */
+
+export interface D1Meta {
+  changes?: number;
+  last_row_id?: number;
+  rows_read?: number;
+  rows_written?: number;
+  [key: string]: unknown;
+}
+
+export interface D1Result<T = Record<string, unknown>> {
+  results: T[];
+  success: boolean;
+  meta: D1Meta;
+}
+
+export interface D1PreparedStatement {
+  bind(...values: unknown[]): D1PreparedStatement;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
+  run<T = Record<string, unknown>>(): Promise<D1Result<T>>;
+  raw<T = unknown[]>(): Promise<T[]>;
+}
+
+export interface D1Database {
+  prepare(sql: string): D1PreparedStatement;
+  batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
+  exec?(sql: string): Promise<unknown>;
+}
+
+export interface RateLimit {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
+export interface Ctx {
+  waitUntil(promise: Promise<unknown>): void;
+  passThroughOnException?(): void;
+}
+
+export interface Scheduled {
+  scheduledTime: number;
+  cron: string;
+}
+
+export interface Fetcher {
+  fetch(request: Request): Promise<Response>;
+}
+
+export interface Env {
+  DB: D1Database;
+  MEDIA: D1Database;
+  LOGIN_LIMIT?: RateLimit;
+  ACCESS_LIMIT?: RateLimit;
+  /** Worker secret mixed into every password hash. */
+  PASSWORD_PEPPER?: string;
+  /** Worker secret used once, for the Super Admin's first sign-in. */
+  SUPER_ADMIN_INITIAL_PASSWORD?: string;
+  ASSETS: Fetcher;
+}
+
+/** The generated OpenNext handler (.open-next/worker.js default export). */
+export interface NextHandler {
+  fetch(request: Request, env: Env, ctx: Ctx): Promise<Response>;
+}

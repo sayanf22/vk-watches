@@ -7,13 +7,6 @@ import { signIn, useAdminSession } from "@/lib/admin/auth";
 import { Wordmark } from "@/components/brand/Logo";
 import { ADMIN_BASE } from "./nav";
 
-/** Demo only: shown until the backend is connected. */
-const DEMO = [
-  { role: "Super Admin", id: "vkwatches8@gmail.com", pw: "demo1234", note: "Everything, including team and codes" },
-  { role: "Staff", id: "staff", pw: "demo1234", note: "Products, stock, warehouses" },
-  { role: "Accounts", id: "accounts", pw: "demo1234", note: "Sales, returns, money manager" },
-];
-
 export function AdminLogin() {
   const router = useRouter();
   const session = useAdminSession();
@@ -21,15 +14,20 @@ export function AdminLogin() {
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (session) router.replace(`${ADMIN_BASE}/home`);
   }, [session, router]);
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!id.trim() || !pw) return setError("Enter your login ID and password.");
-    const r = signIn(id, pw);
+    setBusy(true);
+    setError(null);
+    const r = await signIn(id, pw);
+    setBusy(false);
     if (!r.ok) setError(r.error);
   }
 
@@ -40,8 +38,8 @@ export function AdminLogin() {
         <span className="rounded-full border border-line-dark bg-ink-2 px-3 py-1.5 text-[0.7rem] font-bold uppercase tracking-[0.16em] text-mist">Admin</span>
       </header>
 
-      <main className="shell grid flex-1 items-center gap-6 py-6 sm:py-10 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] lg:gap-16">
-        <div className="w-full rounded-[1.5rem] border border-line-dark bg-ink-2 p-5 sm:rounded-[1.75rem] sm:p-9">
+      <main className="shell flex flex-1 items-center justify-center py-6 sm:py-10">
+        <div className="w-full max-w-[30rem] rounded-[1.5rem] border border-line-dark bg-ink-2 p-5 sm:rounded-[1.75rem] sm:p-9">
           <form onSubmit={submit} noValidate className="animate-rise">
             <span className="flex size-10 items-center justify-center rounded-2xl bg-ink-3 text-sky sm:size-11">
               <LockKeyhole className="size-5" aria-hidden />
@@ -84,38 +82,20 @@ export function AdminLogin() {
             <p role={error ? "alert" : undefined} className="mt-2.5 min-h-5 text-sm font-semibold text-danger">{error}</p>
             <button
               type="submit"
-              className="mt-1 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-paper text-base font-bold text-ink hover:bg-white sm:h-14"
+              disabled={busy}
+              className="mt-1 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-paper text-base font-bold text-ink hover:bg-white disabled:cursor-wait disabled:bg-mist sm:h-14"
             >
-              Sign in <ArrowRight className="size-5" aria-hidden />
+              {busy ? (
+                <span aria-label="Signing in" className="size-5 animate-spin rounded-full border-2 border-ink/25 border-t-ink" />
+              ) : (
+                <>
+                  Sign in <ArrowRight className="size-5" aria-hidden />
+                </>
+              )}
             </button>
             <p className="mt-3 text-center text-sm text-slate">Forgot your password? Ask the Super Admin to reset it.</p>
           </form>
         </div>
-
-        <aside className="w-full rounded-[1.5rem] border border-dashed border-sky/50 p-4 sm:rounded-[1.75rem] sm:p-8">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky">Demo logins · removed before launch</p>
-          <p className="mt-2 text-sm text-mist">Tap one to fill the form.</p>
-          <ul className="mt-4 flex flex-col gap-2">
-            {DEMO.map((d) => (
-              <li key={d.role}>
-                <button
-                  type="button"
-                  onClick={() => { setId(d.id); setPw(d.pw); setError(null); }}
-                  className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-line-dark bg-ink-2 px-4 py-3 text-left transition-colors hover:border-mist/40"
-                >
-                  <span>
-                    <span className="block text-base font-bold text-paper">{d.role}</span>
-                    <span className="block text-xs font-semibold text-slate">{d.note}</span>
-                  </span>
-                  <span className="text-right text-sm">
-                    <span className="block font-semibold text-paper">{d.id}</span>
-                    <span className="block text-mist">{d.pw}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </aside>
       </main>
     </div>
   );

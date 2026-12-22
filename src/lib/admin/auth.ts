@@ -1,113 +1,95 @@
 /**
- * Admin sign-in (Super Admin, Staff, Accounts).
+ * Admin sign-in (Super Admin, Staff, Accounts), backed by the Worker API.
  *
- * - Super Admin: email + password.
- * - Staff / Accounts: login ID + password created by the Super Admin. Signed in
- *   until they log out or the Super Admin logs them out (Who's online).
- * - 5 wrong tries lock sign-in for 1 minute.
- * - There is no approval step for anyone (V2).
- *
- * FRONTEND PHASE: checked against the demo database in this browser.
- * BACKEND PHASE: POST /api/admin/login on the Worker (PBKDF2 hashes, rate limit,
- * httpOnly __Host- cookie). The admin pages then return 404 without a session.
+ * - POST /api/auth/login checks the password on the server (PBKDF2 hash, rate limit,
+ *   lockout after 5 wrong tries) and sets an httpOnly __Host-vk_a cookie.
+ * - GET /api/auth/me tells this browser who is signed in (loaded once per page load).
+ * - Signed in until logout, or until the Super Admin logs the person out or turns the login off.
  */
-import { useMemo, useSyncExternalStore } from "react";
-import { isLive, readDB, subscribeDB, uid, writeDB, type Role, type Session } from "./db";
-
-const PTR = "vk.admin.session";
-const FAILS = "vk.admin.fails";
-const EVT = "vk:admin";
+import { useSyncExternalStore } from "react";
+import type { Role } from "./db";
 
 export type SignInResult = { ok: true; role: Role } | { ok: false; error: string };
-
-export function signIn(identifier: string, password: string): SignInResult {
-  const fails = JSON.parse(sessionStorage.getItem(FAILS) ?? '{"n":0,"until":0}') as { n: number; until: number };
-  if (fails.until > Date.now()) {
-    return { ok: false, error: `Too many tries. Wait ${Math.ceil((fails.until - Date.now()) / 1000)} seconds.` };
-  }
-  const id = identifier.trim().toLowerCase();
-  const db = readDB();
-  const fail = (): SignInResult => {
-    const n = fails.n + 1;
-    const until = n >= 5 ? Date.now() + 60_000 : 0;
-    sessionStorage.setItem(FAILS, JSON.stringify({ n: until ? 0 : n, until }));
-    return { ok: false, error: until ? "Too many tries. Wait 60 seconds." : "Wrong login ID or password." };
-  };
-
-  if (id === db.superAdmin.email.toLowerCase()) {
-    if (password !== db.superAdmin.password) return fail();
-    const s: Session = { id: uid(), kind: "super", name: db.superAdmin.name, startedAt: Date.now(), expiresAt: null };
-    writeDB((d) => {
-      d.sessions.unshift(s);
-    });
-    setPointer(s.id);
-    sessionStorage.removeItem(FAILS);
-    return { ok: true, role: "super" };
-  }
-
-  const m = db.team.find((t) => t.username.toLowerCase() === id);
-  if (!m || m.password !== password) return fail();
-  sessionStorage.removeItem(FAILS);
-  if (!m.active) return { ok: false, error: "This login is turned off. Ask the Super Admin to turn it on." };
-  const now = Date.now();
-  const s: Session = { id: uid(), kind: m.role, name: m.name, memberId: m.id, startedAt: now, expiresAt: null };
-  writeDB((d) => {
-    d.sessions.unshift(s);
-    const mm = d.team.find((t) => t.id === m.id);
-    if (mm) mm.lastLoginAt = now;
-  });
-  setPointer(s.id);
-  return { ok: true, role: m.role };
-}
-
-function setPointer(id: string) {
-  sessionStorage.setItem(PTR, id);
-  window.dispatchEvent(new Event(EVT));
-}
-
-export function signOut(): void {
-  const id = sessionStorage.getItem(PTR);
-  if (id) {
-    writeDB((d) => {
-      const s = d.sessions.find((x) => x.id === id);
-      if (!s || s.endedAt) return false;
-      s.endedAt = Date.now();
-      s.endReason = "logout";
-    });
-  }
-  sessionStorage.removeItem(PTR);
-  window.dispatchEvent(new Event(EVT));
-}
 
 export interface AdminSession {
   sessionId: string;
   role: Role;
   name: string;
   memberId?: string;
+  /** Email or login ID used to sign in. */
+  login: string;
 }
 
-function snapshot(): string | null {
-  const id = sessionStorage.getItem(PTR);
-  if (!id) return null;
-  const s = readDB().sessions.find((x) => x.id === id);
-  if (!s || s.kind === "customer" || !isLive(s)) return null;
-  const a: AdminSession = { sessionId: s.id, role: s.kind, name: s.name, memberId: s.memberId };
-  return JSON.stringify(a);
+/* ---------- store: undefined = not known yet, null = signed out ---------- */
+
+let state: AdminSession | null | undefined = undefined;
+let loading = false;
+const listeners = new Set<() => void>();
+
+function set(s: AdminSession | null) {
+  state = s;
+  for (const l of listeners) l();
+}
+
+function load() {
+  if (loading || state !== undefined) return;
+  loading = true;
+  fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" })
+    .then(async (r) => set(r.ok ? ((await r.json()) as AdminSession) : null))
+    .catch(() => set(null))
+    .finally(() => {
+      loading = false;
+    });
 }
 
 function subscribe(cb: () => void) {
-  window.addEventListener(EVT, cb);
-  const off = subscribeDB(cb);
+  listeners.add(cb);
+  load();
   return () => {
-    window.removeEventListener(EVT, cb);
-    off();
+    listeners.delete(cb);
   };
 }
 
-/** undefined while rendering on the server, null when signed out. */
+async function post(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
+  try {
+    const r = await fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+    });
+    const data = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: r.ok, status: r.status, data };
+  } catch {
+    return { ok: false, status: 0, data: { error: "No connection. Check the internet and try again." } };
+  }
+}
+
+const errorOf = (data: Record<string, unknown>, fallback: string) => (typeof data.error === "string" ? data.error : fallback);
+
+export async function signIn(identifier: string, password: string): Promise<SignInResult> {
+  const r = await post("/api/auth/login", { login: identifier.trim(), password });
+  if (!r.ok) return { ok: false, error: errorOf(r.data, "Could not sign in. Please try again.") };
+  const s = r.data as unknown as AdminSession;
+  set(s);
+  return { ok: true, role: s.role };
+}
+
+export async function signOut(): Promise<void> {
+  await post("/api/auth/logout");
+  set(null);
+}
+
+/** Changes the signed-in person's own password. */
+export async function changePassword(input: { current: string; next: string; logoutOthers: boolean }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const r = await post("/api/auth/password", input);
+  if (r.status === 401) set(null);
+  return r.ok ? { ok: true } : { ok: false, error: errorOf(r.data, "Could not change the password. Please try again.") };
+}
+
+/** undefined while loading (and on the server), null when signed out. */
 export function useAdminSession(): AdminSession | null | undefined {
-  const raw = useSyncExternalStore<string | null | undefined>(subscribe, snapshot, () => undefined);
-  return useMemo((): AdminSession | null | undefined => (raw ? (JSON.parse(raw) as AdminSession) : (raw as null | undefined)), [raw]);
+  return useSyncExternalStore<AdminSession | null | undefined>(subscribe, () => state, () => undefined);
 }
 
 /** Who did something, for records ("Priya (Accounts)"). */

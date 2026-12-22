@@ -1,0 +1,175 @@
+"""Stage 2 checks: admin 404 gate, sign-in, lockout, CSRF, cookies, customer access, cron expiry, headers.
+
+Needs a FRESH local database (the first Super Admin sign-in uses SUPER_ADMIN_INITIAL_PASSWORD):
+    powershell -File scripts/reset-local-db.ps1
+    powershell -File scripts/wrangler-local.ps1 dev --port 8787 --local-protocol https   (background)
+    python e2e/api_security.py https://localhost:8787
+"""
+import time
+
+from lib import BASE, api, browser, context, d1, dev_var, finish, ok, request_context, sync_playwright
+
+SUPER = "vkwatches8@gmail.com"
+INITIAL = dev_var("SUPER_ADMIN_INITIAL_PASSWORD")
+NEW_PW = "Changed-Pass-2026"
+WRONG = "Wrong login ID or password."
+
+
+def cookie(res, name):
+    return next((c for c in res.set_cookies if c.startswith(name + "=")), "")
+
+
+def run_cron(ctx):
+    for path in ("/cdn-cgi/local/scheduled?cron=*/15+*+*+*+*", "/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*"):
+        r = api(ctx, "GET", path, origin=None)
+        if r.status == 200:
+            return path
+    return None
+
+
+with sync_playwright() as p:
+    anon = request_context(p)
+
+    # Security headers
+    r = api(anon, "GET", "/", origin=None)
+    ok("frame-ancestors 'none'" in r.headers.get("content-security-policy", ""), "GET / has the CSP header")
+    ok(r.headers.get("x-frame-options") == "DENY", "GET / has X-Frame-Options: DENY")
+    ok(r.headers.get("x-content-type-options") == "nosniff", "GET / has X-Content-Type-Options")
+
+    # Admin 404 gate without a cookie
+    ok(api(anon, "GET", "/vk-admin", origin=None).status == 200, "/vk-admin (login page) is 200 without a cookie")
+    for page in ("/vk-admin/home", "/vk-admin/settings"):
+        r = api(anon, "GET", page, origin=None)
+        ok(r.status == 404 and "no-store" in r.headers.get("cache-control", ""), f"{page} is 404 (no-store) without a cookie")
+
+    # CSRF
+    r = api(anon, "POST", "/api/auth/login", {"login": SUPER, "password": INITIAL}, origin="https://evil.example")
+    ok(r.status == 403, f"login with Origin https://evil.example is 403 (got {r.status})")
+    r = api(anon, "POST", "/api/auth/login", {"login": SUPER, "password": INITIAL}, origin=None)
+    ok(r.status == 403, f"login with no Origin and no Sec-Fetch-Site is 403 (got {r.status})")
+
+    # First Super Admin sign-in uses the secret, then stores the hash
+    ok(d1("SELECT pass_hash FROM users WHERE id='super'")[0]["pass_hash"] is None, "Super Admin starts with no password hash")
+    a = request_context(p)
+    r = api(a, "POST", "/api/auth/login", {"login": SUPER, "password": INITIAL})
+    ok(r.status == 200 and r.json and r.json.get("role") == "super", f"first Super Admin login with the secret works ({r.status})")
+    ok(r.json and r.json.get("login") == SUPER, "login response includes the login")
+    c = cookie(r, "__Host-vk_a")
+    flags = [f.strip().lower() for f in c.split(";")]
+    ok(bool(c), "admin cookie is named __Host-vk_a")
+    ok("httponly" in flags and "secure" in flags and "samesite=lax" in flags and "path=/" in flags, f"admin cookie flags: {c.split(';', 1)[-1].strip()}")
+    ok(not any(f.startswith("max-age") or f.startswith("expires") for f in flags), "admin cookie ends with the browser (no Max-Age)")
+    ph = d1("SELECT pass_hash FROM users WHERE id='super'")[0]["pass_hash"]
+    ok(bool(ph) and ph.startswith("pbkdf2-sha256$20000$"), "users.pass_hash is stored after the first login")
+
+    me = api(a, "GET", "/api/auth/me", origin=None)
+    ok(me.status == 200 and me.json.get("login") == SUPER, "GET /api/auth/me returns the session")
+    ok("no-store" in me.headers.get("cache-control", ""), "API responses are no-store")
+    ok("default-src 'self'" in me.headers.get("content-security-policy", ""), "API responses carry the CSP")
+    for page in ("/vk-admin/home", "/vk-admin/settings"):
+        r = api(a, "GET", page, origin=None)
+        ok(r.status == 200, f"{page} is 200 with an admin cookie ({r.status})")
+
+    b2 = request_context(p)
+    r = api(b2, "POST", "/api/auth/login", {"login": SUPER, "password": INITIAL})
+    ok(r.status == 200, f"second login with the same password works via the stored hash ({r.status})")
+
+    # Browser: login page has no demo logins; Change password in the sidebar works
+    br = browser(p)
+    bc = context(br, viewport={"width": 1440, "height": 900})
+    bc.add_init_script("for (const r of ['super','staff','accounts']) localStorage.setItem('vk.guide.seen.' + r, '1')")
+    pg = bc.new_page()
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(BASE + "/vk-admin", wait_until="load")
+    pg.wait_for_selector("#admin-id", timeout=20000)
+    body = pg.locator("body").inner_text()
+    ok("Demo logins" not in body and "demo1234" not in body, "admin login page shows no demo logins")
+    pg.fill("#admin-id", SUPER)
+    pg.fill("#admin-pw", INITIAL)
+    pg.click("button[type=submit]")
+    try:
+        pg.wait_for_url("**/vk-admin/home", timeout=15000)
+        ok(True, "browser sign-in opens /vk-admin/home")
+    except Exception:
+        ok(False, f"browser sign-in opens /vk-admin/home (at {pg.url})")
+    side = pg.locator("aside").get_by_role("button", name="Change password")
+    ok(side.count() == 1, "sidebar has a Change password button")
+    side.click()
+    dlg = pg.get_by_role("dialog", name="Change password")
+    dlg.locator("input[autocomplete=current-password]").fill(INITIAL)
+    dlg.locator("input[autocomplete=new-password]").nth(0).fill(NEW_PW)
+    dlg.locator("input[autocomplete=new-password]").nth(1).fill(NEW_PW)
+    dlg.locator("button[type=submit]").click()
+    try:
+        pg.get_by_text("Password changed").first.wait_for(timeout=10000)
+        ok(True, "Change password dialog saves the new password")
+    except Exception:
+        ok(False, "Change password dialog saves the new password")
+    ok(api(a, "GET", "/api/auth/me", origin=None).status == 401, "'Log out my other devices' ended the other session")
+    ok(api(request_context(p), "POST", "/api/auth/login", {"login": SUPER, "password": NEW_PW}).status == 200, "login with the new password works")
+    ok(api(request_context(p), "POST", "/api/auth/login", {"login": SUPER, "password": INITIAL}).status == 401, "the initial secret no longer works")
+    ok(not errors, f"no page errors in the panel {errors[:2]}")
+    br.close()
+
+    # Lockout: 5 wrong passwords, then "Too many tries"
+    d = request_context(p)
+    first = None
+    for i in range(5):
+        r = api(d, "POST", "/api/auth/login", {"login": SUPER, "password": f"wrong-{i}"})
+        first = first or r
+    r6 = api(d, "POST", "/api/auth/login", {"login": SUPER, "password": NEW_PW})
+    ok(first.status == 401 and first.json.get("error") == WRONG, f"wrong password -> 401 '{WRONG}'")
+    ok(r6.status == 429 and "Too many tries" in r6.json.get("error", "") and r6.json.get("retryInSeconds", 0) > 0,
+       f"6th try -> 429 Too many tries with retryInSeconds ({r6.status} {r6.json})")
+    u = api(d, "POST", "/api/auth/login", {"login": "nobody@example.com", "password": "whatever-123"})
+    ok(u.status == first.status and u.json.get("error") == first.json.get("error"), "unknown login gives the same status and message as a wrong password")
+
+    rows = d1("SELECT action, COUNT(*) AS n FROM audit_log GROUP BY action")
+    counts = {x["action"]: x["n"] for x in rows}
+    ok(counts.get("login", 0) >= 3 and counts.get("login.fail", 0) >= 5, f"audit_log has login rows {counts}")
+
+    # Customer access
+    code = d1("SELECT code FROM access_codes WHERE type='regular'")[0]["code"]
+    cu = request_context(p)
+    r = api(cu, "POST", "/api/access/check", {"code": code})
+    ok(r.status == 200 and r.json == {"ok": True}, "valid access code -> ok")
+    r = api(cu, "POST", "/api/access/enter", {"code": code, "name": "Test Customer", "mobile": "9876543210"})
+    ok(r.status == 200 and bool(cookie(r, "__Host-vk_c")), f"enter sets __Host-vk_c ({r.status})")
+    cc = [f.strip().lower() for f in cookie(r, "__Host-vk_c").split(";")]
+    ok("httponly" in cc and "secure" in cc and "samesite=lax" in cc, "customer cookie is HttpOnly, Secure, SameSite=Lax")
+    s = r.json or {}
+    ok(s.get("expiresAt", 0) - s.get("startedAt", 0) == 7_200_000, "customer session lasts exactly 2 hours")
+    r = api(cu, "GET", "/api/access/session", origin=None)
+    ok(r.json and r.json.get("session") and r.json["session"].get("sessionId") == s.get("sessionId"), "GET /api/access/session returns that session")
+    r = api(cu, "POST", "/api/access/enter", {"code": code, "name": "Other Name", "mobile": "9876543210"})
+    s2 = r.json or {}
+    n = d1("SELECT COUNT(*) AS n, MAX(visits) AS v FROM customers WHERE mobile='9876543210'")[0]
+    ok(n["n"] == 1 and n["v"] == 2 and s2.get("name") == "Test Customer", "entering again with the same mobile reuses the customer")
+    old = d1(f"SELECT end_reason FROM sessions WHERE id='{s.get('sessionId')}'")[0]
+    ok(old["end_reason"] == "logout", "the earlier visit's session was ended")
+
+    # Cron expiry
+    past = int(time.time() * 1000) - 60_000
+    d1(f"UPDATE sessions SET expires_at = {past} WHERE id = '{s2.get('sessionId')}'")
+    used = run_cron(anon)
+    ok(used is not None, f"local cron URL answered ({used})")
+    row = d1(f"SELECT end_reason, ended_at FROM sessions WHERE id='{s2.get('sessionId')}'")[0]
+    ok(row["end_reason"] == "expired" and row["ended_at"] == past, f"cron marked the session expired {row}")
+    r = api(cu, "GET", "/api/access/session", origin=None)
+    ok(r.json == {"session": None, "ended": "expired"}, f"session endpoint reports ended 'expired' ({r.json})")
+
+    # Wrong access codes lock the IP
+    w = request_context(p)
+    res = [api(w, "POST", "/api/access/check", {"code": f"WRONG{i}"}) for i in range(5)]
+    ok(all(x.json.get("reason") == "invalid" for x in res[:4]), "wrong codes 1-4 -> invalid")
+    ok(res[4].json.get("reason") == "locked" and res[4].json.get("retryInSeconds", 0) > 0, f"5th wrong code -> locked ({res[4].json})")
+    r = api(w, "POST", "/api/access/check", {"code": code})
+    ok(r.json.get("reason") == "locked", "even the right code waits while locked")
+
+    # Unknown API path and settings
+    ok(api(anon, "GET", "/api/nope", origin=None).status == 404, "unknown /api path -> 404 JSON")
+    r = api(anon, "GET", "/api/public/settings", origin=None)
+    ok(r.status == 200 and r.json.get("phone") == "8169506665" and "max-age=60" in r.headers.get("cache-control", ""), "public settings are served with max-age=60")
+
+finish()
