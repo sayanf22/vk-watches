@@ -13,6 +13,7 @@ import { accessRoutes } from "./routes/access";
 import { authRoutes } from "./routes/auth";
 import { catalogueRoutes } from "./routes/catalogue";
 import { listRoutes } from "./routes/list";
+import { MEDIA_PATH, mediaRoutes, serveMedia } from "./routes/media";
 import { publicRoutes } from "./routes/public";
 import { syncRoutes } from "./routes/sync";
 import { getAdmin } from "./session";
@@ -27,6 +28,7 @@ const ROUTES: Record<string, Route> = {
   ...syncRoutes,
   ...catalogueRoutes,
   ...listRoutes,
+  ...mediaRoutes,
   ...actionRoutes,
 };
 
@@ -45,6 +47,16 @@ function notFoundPage(): Response {
 }
 
 async function api(req: Request, env: Env, ctx: Ctx, path: string): Promise<Response> {
+  const photo = MEDIA_PATH.exec(path);
+  if (photo) {
+    if (req.method !== "GET") return err(405, "Method not allowed.");
+    try {
+      return await serveMedia(req, env, photo[1]);
+    } catch (e) {
+      console.error("API error", path, e);
+      return err(500, "Something went wrong. Please try again.");
+    }
+  }
   const route = ROUTES[`${req.method} ${path}`];
   if (!route) return PATHS.has(path) ? err(405, "Method not allowed.") : err(404, "Not found.");
   if (req.method !== "GET" && req.method !== "HEAD" && !sameOrigin(req)) return err(403, "This request was blocked.");
@@ -61,7 +73,10 @@ async function api(req: Request, env: Env, ctx: Ctx, path: string): Promise<Resp
 export async function handleFetch(req: Request, env: Env, ctx: Ctx, next: NextHandler): Promise<Response> {
   const path = new URL(req.url).pathname;
   if (path.startsWith("/api/")) {
-    return withSecurityHeaders(await api(req, env, ctx, path), { noStore: !CACHEABLE.has(path) });
+    const res = await api(req, env, ctx, path);
+    // Photos keep their own long cache, except error answers.
+    const cacheable = CACHEABLE.has(path) || (MEDIA_PATH.test(path) && (res.status === 200 || res.status === 304));
+    return withSecurityHeaders(res, { noStore: !cacheable });
   }
   if (path.startsWith("/vk-admin/") && path !== "/vk-admin/") {
     const admin = await getAdmin(env, req);

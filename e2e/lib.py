@@ -77,12 +77,12 @@ def api(ctx, method, path, body=None, origin="same"):
     return Res(ctx.fetch(BASE + path, **kw))
 
 
-def d1(sql):
-    """Runs SQL on the local vk-watches-db and returns the rows of the last statement."""
+def d1(sql, db="vk-watches-db"):
+    """Runs SQL on a LOCAL database (default vk-watches-db) and returns the rows of the last statement."""
     cmd = [
         "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
         os.path.join(ROOT, "scripts", "wrangler-local.ps1"),
-        "d1", "execute", "vk-watches-db", "--local", "--json", "--command", sql,
+        "d1", "execute", db, "--local", "--json", "--command", sql,
     ]
     out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     text = out.stdout

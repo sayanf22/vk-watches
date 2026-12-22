@@ -46,6 +46,31 @@ export async function act<T = Record<string, unknown>>(type: string, input: Reco
   return body as T;
 }
 
+/** Uploads one resized product photo (WebP or JPEG) and returns its URL, /api/media/<id>. */
+export async function uploadPhoto(blob: Blob): Promise<string> {
+  let r: Response;
+  try {
+    r = await fetch("/api/admin/media", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": blob.type },
+      body: blob,
+    });
+  } catch {
+    throw new ApiError("No connection. Check the internet and try again.", 0, {});
+  }
+  const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!r.ok || typeof body.url !== "string") {
+    if (r.status === 401) {
+      resetStore();
+      markSignedOut();
+    }
+    const msg = r.status === 413 ? "Photo is too big. Try a smaller photo." : typeof body.error === "string" ? body.error.replace(/([^.])$/, "$1.") : "The photo couldn't be uploaded. Please try again.";
+    throw new ApiError(msg, r.status, body);
+  }
+  return body.url;
+}
+
 /**
  * For buttons: run(type, input) resolves to the result, or null after showing the
  * error as a toast. busy is true while a call is waiting, so the button can be disabled.

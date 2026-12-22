@@ -3,8 +3,8 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, ImagePlus, Pencil, Plus, Star, Trash2 } from "lucide-react";
-import { useAdminSession, byLine } from "@/lib/admin/auth";
-import { nameOf, StorageFullError, totalStock, uid, useDB, writeDB, type Product } from "@/lib/admin/db";
+import { uploadPhoto, useAction } from "@/lib/admin/api";
+import { nameOf, totalStock, useDB, type Product } from "@/lib/admin/db";
 import { formatPrice } from "@/lib/catalogue";
 import type { CustomerType } from "@/lib/types";
 import { ADMIN_BASE } from "../nav";
@@ -113,20 +113,44 @@ export function ProductsPage() {
   );
 }
 
-/** Resize a photo in the browser to WebP (max 1200 px) before saving. Backend: uploaded to R2. */
-async function toWebp(file: File): Promise<string> {
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+const PHOTO_TARGET = 600_000;
+
+/** Draws the photo at most maxSide px wide or tall and encodes it (WebP, or JPEG if the browser can't make WebP). */
+async function encode(bmp: ImageBitmap, maxSide: number, quality: number): Promise<Blob> {
+  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
   const c = document.createElement("canvas");
   c.width = Math.round(bmp.width * scale);
   c.height = Math.round(bmp.height * scale);
-  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL("image/webp", 0.8);
+  const g = c.getContext("2d")!;
+  const out = (type: string) => new Promise<Blob | null>((res) => c.toBlob(res, type, quality));
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  const webp = await out("image/webp");
+  if (webp && webp.type === "image/webp") return webp;
+  // JPEG has no transparency: put the photo on white.
+  g.globalCompositeOperation = "destination-over";
+  g.fillStyle = "#FFFFFF";
+  g.fillRect(0, 0, c.width, c.height);
+  const jpeg = await out("image/jpeg");
+  if (!jpeg) throw new Error("encode");
+  return jpeg;
+}
+
+/** Resize a photo in the browser (max 1200 px, then smaller if it is still over 600 KB) before uploading. */
+async function toWebp(file: File): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  try {
+    let b = await encode(bmp, 1200, 0.8);
+    if (b.size > PHOTO_TARGET) b = await encode(bmp, 1200, 0.7);
+    if (b.size > PHOTO_TARGET) b = await encode(bmp, 1000, 0.7);
+    return b;
+  } finally {
+    bmp.close();
+  }
 }
 
 function ProductForm({ product, onClose }: { product: Product | null; onClose: () => void }) {
   const db = useDB()!;
-  const me = useAdminSession();
+  const [run, saving] = useAction();
   const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(product?.name ?? "");
   const [code, setCode] = useState(product?.code ?? `VK-${db.counters.product + 1}`);
@@ -166,13 +190,23 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
     if (!files?.length) return;
     setBusy(true);
     try {
-      const out: string[] = [];
       for (const f of Array.from(files).slice(0, 8 - photos.length)) {
-        if (f.type.startsWith("image/")) out.push(await toWebp(f));
+        if (!f.type.startsWith("image/")) continue;
+        let blob: Blob;
+        try {
+          blob = await toWebp(f);
+        } catch {
+          toast("That photo couldn't be opened. Try a JPG or PNG.", "bad");
+          return;
+        }
+        try {
+          const url = await uploadPhoto(blob);
+          setPhotos((p) => (p.length < 8 && !p.includes(url) ? [...p, url] : p));
+        } catch (e) {
+          toast(e instanceof Error ? e.message : "The photo couldn't be uploaded. Please try again.", "bad");
+          return;
+        }
       }
-      setPhotos((p) => [...p, ...out]);
-    } catch {
-      toast("That photo couldn't be opened. Try a JPG or PNG.", "bad");
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -186,9 +220,9 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
       return n;
     });
 
-  function save() {
+  async function save() {
     setTried(true);
-    if (!ok) return;
+    if (!ok || saving) return;
     const data = {
       name: name.trim(),
       code: code.trim().toUpperCase(),
@@ -199,26 +233,12 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
       specs: SPEC_LABELS.map((label, i) => ({ label, value: specs[i].trim() })).filter((s) => s.value),
       hidden,
     };
-    try {
-      writeDB((d) => {
-        if (product) {
-          Object.assign(d.products.find((p) => p.id === product.id)!, data);
-        } else {
-          const id = uid();
-          const st: Record<string, number> = {};
-          for (const w of d.warehouses) st[w.id] = Math.max(0, num(stock[w.id] ?? ""));
-          d.products.unshift({ ...data, id, stock: st, createdAt: Date.now() });
-          d.counters.product += 1;
-          for (const [wh, qty] of Object.entries(st)) {
-            if (qty > 0) d.moves.unshift({ id: uid(), at: Date.now(), productId: id, warehouseId: wh, qty, reason: "added", by: me ? byLine(me) : "" });
-          }
-        }
-      });
-      toast(product ? "Product saved" : "Product added. Customers can see it now.");
-      onClose();
-    } catch (e) {
-      toast(e instanceof StorageFullError ? e.message : "Couldn't save.", "bad");
-    }
+    const input = product
+      ? { id: product.id, ...data }
+      : { ...data, openingStock: Object.fromEntries(db.warehouses.map((w) => [w.id, num(stock[w.id] ?? "")])) };
+    if (!(await run("product.save", input))) return;
+    toast(product ? "Product saved" : "Product added. Customers can see it now.");
+    onClose();
   }
 
   return (
@@ -233,10 +253,9 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
             <ConfirmButton
               variant="danger"
               className="mr-auto"
-              onConfirm={() => {
-                writeDB((d) => {
-                  d.products = d.products.filter((p) => p.id !== product.id);
-                });
+              disabled={saving}
+              onConfirm={async () => {
+                if (!(await run("product.delete", { id: product.id }))) return;
                 toast("Product deleted");
                 onClose();
               }}
@@ -245,7 +264,7 @@ function ProductForm({ product, onClose }: { product: Product | null; onClose: (
             </ConfirmButton>
           )}
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={busy}>{product ? "Save product" : "Add product"}</Button>
+          <Button onClick={() => void save()} disabled={busy || saving}>{product ? "Save product" : "Add product"}</Button>
         </>
       }
     >

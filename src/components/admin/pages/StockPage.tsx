@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { ArrowRight, ArrowRightLeft, ClipboardCheck, Minus, Plus } from "lucide-react";
-import { byLine, useAdminSession } from "@/lib/admin/auth";
-import { fmtDateTime, nameOf, totalStock, uid, useDB, writeDB, type Product, type StockMove } from "@/lib/admin/db";
+import { useAction } from "@/lib/admin/api";
+import { fmtDateTime, nameOf, totalStock, useDB, type Product, type StockMove } from "@/lib/admin/db";
 import {
   Badge,
   Button,
@@ -179,7 +179,7 @@ export function StockPage() {
 
 function ChangeStock({ productId, initial, onClose }: { productId: string; initial: Action; onClose: () => void }) {
   const db = useDB()!;
-  const me = useAdminSession();
+  const [run, busy] = useAction();
   const p = db.products.find((x) => x.id === productId) as Product;
   const firstWithStock = db.warehouses.find((w) => (p.stock[w.id] ?? 0) > 0)?.id ?? db.warehouses[0]?.id ?? "";
   const [action, setAction] = useState<Action>(initial);
@@ -221,23 +221,17 @@ function ChangeStock({ productId, initial, onClose }: { productId: string; initi
               ? "Pick a reason."
               : null;
 
-  const save = () => {
-    const by = me ? byLine(me) : "";
-    const text = [action === "remove" ? reason : null, note.trim() || null].filter(Boolean).join(" · ") || undefined;
-    writeDB((d) => {
-      const x = d.products.find((y) => y.id === p.id)!;
-      const now = Date.now();
-      const log = (w: string, q: number, r: StockMove["reason"]) =>
-        d.moves.unshift({ id: uid(), at: now, productId: x.id, warehouseId: w, qty: q, reason: r, by, note: text });
-      if (action === "add") log(wh, n, "added");
-      if (action === "remove") log(wh, -n, "removed");
-      if (action === "move") {
-        log(wh, -n, "moved-out");
-        log(to, n, "moved-in");
-      }
-      if (action === "set") for (const w of changed) log(w.id, (after[w.id] ?? 0) - (x.stock[w.id] ?? 0), "adjusted");
-      for (const w of d.warehouses) x.stock[w.id] = Math.max(0, after[w.id] ?? 0);
-    });
+  const save = async () => {
+    const input: Record<string, unknown> = { productId: p.id, action, note: note.trim() };
+    if (action === "set") {
+      input.counts = Object.fromEntries(db.warehouses.map((w) => [w.id, Number(counts[w.id]) || 0]));
+    } else {
+      input.warehouseId = wh;
+      input.qty = n;
+      if (action === "move") input.toWarehouseId = to;
+      if (action === "remove") input.reason = reason;
+    }
+    if (!(await run("stock.apply", input))) return;
     const total = Object.values(after).reduce((a, b) => a + b, 0);
     toast(total === 0 ? `${p.name} is now sold out` : `${p.name}: stock saved (${total} total)`);
     onClose();
@@ -260,8 +254,8 @@ function ChangeStock({ productId, initial, onClose }: { productId: string; initi
           </>
         ) : (
           <>
-            <Button variant="secondary" onClick={() => setStep("edit")}>Back</Button>
-            <Button variant={action === "remove" ? "dangerSolid" : "primary"} onClick={save} autoFocus>
+            <Button variant="secondary" onClick={() => setStep("edit")} disabled={busy}>Back</Button>
+            <Button variant={action === "remove" ? "dangerSolid" : "primary"} onClick={() => void save()} disabled={busy} autoFocus>
               Yes, {verb.toLowerCase()}
             </Button>
           </>

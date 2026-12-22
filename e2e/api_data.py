@@ -6,17 +6,22 @@ Parts:
   people   stage 3: sync, roles, customers, catalogue price tiers, settings, sessions, codes,
            warehouses/categories/brands/payment modes, team logins, the saved "My list" per mobile
            number, and a browser spot check of the converted admin pages.
-  (products and money are added by later stages)
+  products stage 4: photo upload to the media D1 (dedupe, type and size checks, caching),
+           product.save / product.delete, stock add / remove / move / set, Sold out in the
+           customer catalogue, roles, and the Products and Stock pages in the browser.
+  (money is added by a later stage)
 
 Works on a database that api_security.py already used: it resets the Super Admin to the
 first-login secret and removes its own e2e rows before starting.
 """
 import base64
+import hashlib
+import io
 import json
 import sys
 import time
 
-from lib import BASE, api, browser, context, d1, dev_var, finish, ok, request_context, sync_playwright
+from lib import BASE, Res, api, browser, context, d1, dev_var, finish, ok, request_context, sync_playwright
 
 PART = sys.argv[sys.argv.index("--part") + 1] if "--part" in sys.argv else "people"
 SUPER = "vkwatches8@gmail.com"
@@ -79,6 +84,8 @@ def setup():
         "DELETE FROM users WHERE login LIKE 'e2e%'; "
         "DELETE FROM customer_lists; "
         f"DELETE FROM customers WHERE mobile IN ({mobiles}); "
+        "DELETE FROM stock WHERE product_id IN (SELECT id FROM products WHERE code LIKE 'E2EP-%'); "
+        "DELETE FROM products WHERE code LIKE 'E2EP-%'; "
         "DELETE FROM stock WHERE product_id LIKE 'e2e-%'; "
         "DELETE FROM products WHERE id LIKE 'e2e-%'; "
         "DELETE FROM brands WHERE id LIKE 'e2e-%' OR name LIKE 'E2E %'; "
@@ -443,9 +450,345 @@ def admin_pages(p):
     br.close()
 
 
+# ======================================================================
+# --part products (stage 4): photo upload to the media D1, products, stock
+# ======================================================================
+
+P_STAFF = "e2e-prod-staff"
+P_ACC = "e2e.prod.accounts"
+MOB_PROD = "9123400006"
+TINY_WEBP = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="  # 1x1 lossless WebP, used when Pillow is missing
+
+
+def make_image(fmt, color=(23, 92, 160), size=64):
+    try:
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (size, size), color).save(buf, fmt)
+        return buf.getvalue()
+    except ImportError:
+        if fmt != "WEBP":
+            return None
+        return base64.b64decode(TINY_WEBP)
+
+
+def upload(ctx, data, ctype="image/webp", origin="same"):
+    headers = {"content-type": ctype}
+    if origin == "same":
+        headers["origin"] = BASE
+    elif origin:
+        headers["origin"] = origin
+    return Res(ctx.fetch(BASE + "/api/admin/media", method="POST", headers=headers, data=data))
+
+
+def media_get(ctx, path, etag=None):
+    headers = {"if-none-match": etag} if etag else {}
+    r = ctx.fetch(BASE + path, method="GET", headers=headers)
+    return r.status, {h["name"].lower(): h["value"] for h in r.headers_array}, (r.body() if r.status == 200 else b"")
+
+
+def counts(pid):
+    return {r["warehouse_id"]: r["qty"] for r in d1(f"SELECT warehouse_id, qty FROM stock WHERE product_id='{pid}'")}
+
+
+def move_rows(pid):
+    return d1(f"SELECT qty, reason, warehouse_id, by_line, note FROM stock_moves WHERE product_id='{pid}' ORDER BY at, rowid")
+
+
+def products_setup():
+    ids = "(SELECT id FROM products WHERE code LIKE 'E2EP-%')"
+    d1(
+        "DELETE FROM auth_failures; "
+        "UPDATE users SET pass_hash = NULL WHERE id = 'super'; "
+        "DELETE FROM users WHERE login LIKE 'e2e%'; "
+        f"DELETE FROM customer_lists WHERE product_id IN {ids}; "
+        f"DELETE FROM stock_moves WHERE product_id IN {ids}; "
+        f"DELETE FROM stock WHERE product_id IN {ids}; "
+        "DELETE FROM products WHERE code LIKE 'E2EP-%'; "
+        "DELETE FROM brands WHERE name = 'E2E Maker'; "
+        f"DELETE FROM customers WHERE mobile = '{MOB_PROD}'; "
+        "UPDATE meta SET v = v + 1 WHERE k IN ('seq', 'cat_seq')"
+    )
+
+
+def products(p):
+    products_setup()
+    sa, r = login(p, SUPER, INITIAL)
+    ok(r.status == 200, f"Super Admin signs in ({r.status})")
+    act(sa, "team.create", {"name": "E2E Prod Staff", "login": P_STAFF, "role": "staff", "password": PW})
+    act(sa, "team.create", {"name": "E2E Prod Accounts", "login": P_ACC, "role": "accounts", "password": PW})
+    st, r = login(p, P_STAFF, PW)
+    ok(r.status == 200, f"staff signs in ({r.status})")
+    ac, r = login(p, P_ACC, PW)
+    ok(r.status == 200, f"accounts signs in ({r.status})")
+
+    # ---------- photo upload ----------
+    webp = make_image("WEBP")
+    pid_hash = hashlib.sha256(webp).hexdigest()
+    d1(f"DELETE FROM photos WHERE id = '{pid_hash}'", db="vk-watches-media")
+    u1 = upload(st, webp)
+    u2 = upload(st, webp)
+    ok(u1.status == 200 and u1.json.get("id") == pid_hash and u1.json.get("url") == f"/api/media/{pid_hash}", f"staff uploads a WebP, id = SHA-256 ({u1.status} {u1.json})")
+    ok(u2.status == 200 and u2.json.get("id") == u1.json.get("id"), "the same WebP again returns the same id")
+    rows = d1(f"SELECT COUNT(*) AS n, MAX(mime) AS mime, MAX(size) AS size FROM photos WHERE id = '{pid_hash}'", db="vk-watches-media")[0]
+    ok(rows["n"] == 1 and rows["mime"] == "image/webp" and rows["size"] == len(webp), f"MEDIA has exactly one row for it ({rows})")
+    r = upload(st, b"hello, this is plain text and not a photo at all")
+    ok(r.status == 400 and "isn't a photo" in (r.json or {}).get("error", ""), f"plain text bytes -> 400 ({r.status} {r.json})")
+    ok(upload(st, b"hello", ctype="text/plain").status == 400, "a text/plain upload -> 400")
+    big = b"RIFF\x00\x00\x00\x00WEBP" + b"\x00" * 1_600_000
+    r = upload(st, big)
+    ok(r.status == 413 and (r.json or {}).get("error") == "Photo is too big", f"1.6 MB body -> 413 ({r.status} {r.json})")
+    ok(upload(ac, webp).status == 403, "accounts upload -> 403")
+    ok(upload(request_context(p), webp).status == 401, "upload without a cookie -> 401")
+    ok(upload(st, webp, origin="https://evil.example").status == 403, "upload from another origin -> 403")
+    jpeg = make_image("JPEG", color=(200, 40, 40))
+    if jpeg:
+        r = upload(sa, jpeg, ctype="image/jpeg")
+        ok(r.status == 200 and d1(f"SELECT mime FROM photos WHERE id = '{r.json.get('id')}'", db="vk-watches-media")[0]["mime"] == "image/jpeg", "Super Admin uploads a JPEG")
+
+    anon = request_context(p)
+    status, headers, body = media_get(anon, f"/api/media/{pid_hash}")
+    ok(status == 200 and headers.get("content-type") == "image/webp" and body == webp, f"GET /api/media/<id> serves the WebP without a session ({status} {headers.get('content-type')})")
+    ok(headers.get("cache-control") == "public, max-age=31536000, immutable" and headers.get("etag") == f'"{pid_hash}"', f"photo is cached for a year with an ETag ({headers.get('cache-control')})")
+    status, headers, _ = media_get(anon, f"/api/media/{pid_hash}", etag=f'"{pid_hash}"')
+    ok(status == 304 and "immutable" in headers.get("cache-control", ""), f"matching If-None-Match -> 304 ({status})")
+    ok(media_get(anon, "/api/media/" + "0" * 64)[0] == 404, "unknown photo id -> 404")
+    ok(media_get(anon, "/api/media/not-a-hash")[0] == 404, "malformed photo path -> 404")
+    photo = f"/api/media/{pid_hash}"
+
+    # ---------- products ----------
+    r = act(st, "brand.add", {"name": "E2E Maker"})
+    ok(r.status == 200, "staff adds a brand")
+    brand = r.json.get("id")
+    before_no = d1("SELECT v FROM meta WHERE k = 'product_no'")[0]["v"]
+    base = {
+        "name": "E2E Navigator",
+        "code": "e2ep-1",
+        "brandId": brand,
+        "categoryIds": ["cat-men", "cat-premium-range"],
+        "prices": {"wholesale": 9000, "reseller": 9600, "regular": 11500},
+        "photos": [photo],
+        "specs": [{"label": "Strap", "value": "Steel"}],
+        "hidden": False,
+        "openingStock": {"wh1": 0, "wh2": 0, "wh3": 0},
+    }
+    r = act(st, "product.save", base)
+    ok(r.status == 200 and r.json.get("id") and r.json.get("code") == "E2EP-1", f"product.save with 3 prices and the photo ({r.status} {r.json})")
+    pid = (r.json or {}).get("id")
+    row = (d1(f"SELECT * FROM products WHERE id = '{pid}'") or [{}])[0]
+    ok(row.get("price_wholesale") == 9000 and row.get("price_reseller") == 9600 and row.get("price_regular") == 11500, "the 3 prices are stored")
+    ok(json.loads(row.get("photos", "[]")) == [photo] and row.get("code") == "E2EP-1", "photo URL stored and code upper-cased")
+    ok(d1("SELECT v FROM meta WHERE k = 'product_no'")[0]["v"] == before_no + 1, "product_no counter goes up by 1")
+    ok(counts(pid) == {} and move_rows(pid) == [], "zero opening stock writes no stock rows or moves")
+    r = act(st, "product.save", {**base, "code": "E2EP-1 ".lower(), "name": "Copy"})
+    ok(r.status == 409 and r.json.get("error") == "Another product has this code.", f"a duplicate code (any case) -> 409 ({r.status} {r.json})")
+    ok(act(st, "product.save", {**base, "code": "E2EP-X", "photos": ["/api/media/" + "1" * 64]}).status == 400, "a photo that was never uploaded -> 400")
+    ok(act(st, "product.save", {**base, "code": "E2EP-X", "photos": []}).status == 400, "no photos -> 400")
+    ok(act(st, "product.save", {**base, "code": "E2EP-X", "photos": ["https://evil.example/x.webp"]}).status == 400, "an outside photo URL -> 400")
+    ok(act(st, "product.save", {**base, "code": "E2EP-X", "prices": {"wholesale": 0, "reseller": 1, "regular": 1}}).status == 400, "a price of 0 -> 400")
+    ok(act(st, "product.save", {**base, "code": "E2EP-X", "brandId": "no-such-brand"}).status == 400, "an unknown brand -> 400")
+    ok(act(st, "product.save", {**base, "code": "E2EP-X", "categoryIds": ["no-such-cat"]}).status == 400, "an unknown category -> 400")
+    ok(act(st, "product.save", {**base, "code": "E2EP-X", "specs": [{"label": "x", "value": "y"}] * 11}).status == 400, "more than 10 details -> 400")
+    ok(act(ac, "product.save", {**base, "code": "E2EP-X"}).status == 403, "accounts calling product.save -> 403")
+    ok(not d1("SELECT id FROM products WHERE code = 'E2EP-X'"), "no rejected product was written")
+    r = act(st, "product.save", {**base, "id": pid, "name": "E2E Navigator II", "code": "E2EP-1"})
+    ok(r.status == 200 and d1(f"SELECT name FROM products WHERE id = '{pid}'")[0]["name"] == "E2E Navigator II", "editing a product saves the new name")
+
+    # Customer with the reseller code sees the product (no stock yet -> Sold out).
+    cust = request_context(p)
+    r = enter(cust, code_of("reseller"), "Prod Reseller", MOB_PROD)
+    ok(r.status == 200, f"reseller enters ({r.status})")
+
+    def cat_product():
+        c = api(cust, "GET", "/api/catalogue", origin=None)
+        return {x["id"]: x for x in (c.json or {}).get("catalogue", {}).get("products", [])}.get(pid)
+
+    cp = cat_product()
+    ok(cp and cp.get("price") == 9600 and cp.get("soldOut") is True and cp.get("photos", [{}])[0].get("src") == photo, f"reseller catalogue: reseller price, Sold out, the uploaded photo ({cp})")
+
+    # ---------- stock ----------
+    def stock(input_, who=None):
+        return act(who or st, "stock.apply", {"productId": pid, **input_})
+
+    r = stock({"action": "add", "warehouseId": "wh1", "qty": 5, "note": ""})
+    ok(r.status == 200 and counts(pid) == {"wh1": 5} and len(move_rows(pid)) == 1, f"staff: add 5 in wh1 -> wh1 5, one move ({r.status} {counts(pid)})")
+    cp = cat_product()
+    ok(cp and cp.get("soldOut") is False and not any(k in cp for k in ("stock", "qty", "allPrices", "prices")), "with stock the catalogue shows it as available, with no counts")
+    r = stock({"action": "add", "warehouseId": "wh1", "qty": 1})
+    ok(r.status == 200 and counts(pid) == {"wh1": 6}, "adding to an existing stock row adds up")
+    stock({"action": "set", "counts": {"wh1": 5, "wh2": 0, "wh3": 0}})
+    ok(counts(pid).get("wh1") == 5 and len(move_rows(pid)) == 3, "back to 5 with a count correction")
+    n0 = len(move_rows(pid))
+    r = stock({"action": "move", "warehouseId": "wh1", "toWarehouseId": "wh2", "qty": 2})
+    m = move_rows(pid)[n0:]
+    ok(r.status == 200 and counts(pid) == {"wh1": 3, "wh2": 2}, f"move 2 from wh1 to wh2 ({counts(pid)})")
+    ok(sorted((x["reason"], x["warehouse_id"], x["qty"]) for x in m) == [("moved-in", "wh2", 2), ("moved-out", "wh1", -2)], f"move writes one row per warehouse ({m})")
+    ok(stock({"action": "move", "warehouseId": "wh1", "toWarehouseId": "wh1", "qty": 1}).status == 400, "moving to the same warehouse -> 400")
+    ok(stock({"action": "remove", "warehouseId": "wh2", "qty": 1}).status == 400, "remove without a reason -> 400")
+    n1 = len(move_rows(pid))
+    r = stock({"action": "remove", "warehouseId": "wh2", "qty": 1, "reason": "Damaged", "note": "Glass cracked"})
+    m = move_rows(pid)[n1:]
+    ok(r.status == 200 and counts(pid) == {"wh1": 3, "wh2": 1}, f"remove 1 from wh2 with a reason ({counts(pid)})")
+    ok(len(m) == 1 and m[0]["reason"] == "removed" and m[0]["qty"] == -1 and m[0]["note"] == "Damaged · Glass cracked" and m[0]["by_line"], f"one 'removed' move with reason, note and by line ({m})")
+    n2 = len(move_rows(pid))
+    r = stock({"action": "remove", "warehouseId": "wh2", "qty": 5, "reason": "Lost or missing"})
+    ok(r.status == 409 and r.json.get("error") == "Only 1 in Warehouse 2.", f"removing more than held -> 409 ({r.status} {r.json})")
+    r = stock({"action": "move", "warehouseId": "wh1", "toWarehouseId": "wh3", "qty": 4})
+    ok(r.status == 409, "moving more than held -> 409")
+    ok(counts(pid) == {"wh1": 3, "wh2": 1} and len(move_rows(pid)) == n2, "counts and moves unchanged after the refused changes")
+    # stock_nonneg is the last guard: make the database lower than the panel thinks, then remove.
+    d1(f"UPDATE stock SET qty = 0 WHERE product_id = '{pid}' AND warehouse_id = 'wh2'")
+    ok(stock({"action": "remove", "warehouseId": "wh2", "qty": 1, "reason": "Other"}).status == 409, "remove when the row is already 0 -> 409")
+    d1(f"UPDATE stock SET qty = 1 WHERE product_id = '{pid}' AND warehouse_id = 'wh2'")
+    r = stock({"action": "set", "counts": {"wh1": 0, "wh2": 1, "wh3": 0}})
+    m = move_rows(pid)[n2:]
+    ok(r.status == 200 and counts(pid) == {"wh1": 0, "wh2": 1} and len(m) == 1 and m[0]["reason"] == "adjusted" and m[0]["qty"] == -3, f"set wh1 to 0 -> one 'adjusted' move of -3 ({m})")
+    r = stock({"action": "set", "counts": {"wh1": 0, "wh2": 0, "wh3": 0}})
+    m = move_rows(pid)[n2 + 1:]
+    ok(r.status == 200 and counts(pid) == {"wh1": 0, "wh2": 0} and len(m) == 1 and m[0]["qty"] == -1 and r.json.get("total") == 0, f"set wh2 to 0 -> one 'adjusted' move of -1 ({m})")
+    ok(stock({"action": "set", "counts": {"wh1": 0, "wh2": 0}}).status == 400, "set with no change -> 400")
+    ok(stock({"action": "add", "warehouseId": "no-such-wh", "qty": 1}).status == 400, "unknown warehouse -> 400")
+    ok(stock({"action": "add", "warehouseId": "wh1", "qty": 0}).status == 400, "0 units -> 400")
+    ok(stock({"action": "add", "warehouseId": "wh1", "qty": 1}, who=ac).status == 403, "accounts calling stock.apply -> 403")
+    cp = cat_product()
+    ok(cp and cp.get("soldOut") is True and not any(k in cp for k in ("stock", "qty", "allPrices")), f"total 0 -> reseller catalogue shows soldOut true and no counts ({cp})")
+    ok(stock({"action": "add", "warehouseId": "wh3", "qty": 2}, who=sa).status == 200 and counts(pid).get("wh3") == 2, "Super Admin can change stock too")
+
+    # Opening stock on a new product.
+    r = act(st, "product.save", {**base, "code": "E2EP-2", "name": "E2E Opening", "openingStock": {"wh1": 2, "wh3": 1}})
+    pid2 = (r.json or {}).get("id")
+    m2 = move_rows(pid2) if pid2 else []
+    ok(r.status == 200 and counts(pid2) == {"wh1": 2, "wh3": 1} and sorted((x["warehouse_id"], x["qty"], x["reason"]) for x in m2) == [("wh1", 2, "added"), ("wh3", 1, "added")], f"opening stock writes stock rows and 'added' moves ({counts(pid2) if pid2 else r.json})")
+    ok(act(st, "product.save", {**base, "code": "E2EP-3", "openingStock": {"no-such-wh": 1}}).status == 400, "opening stock in an unknown warehouse -> 400")
+
+    # Sync brings the product and stock; delete tombstones both.
+    s1 = sync(st)
+    ok(any(x["id"] == pid2 for x in s1.json["rows"]["products"]) and any(x["productId"] == pid2 for x in s1.json["rows"]["stock"]), "staff sync has the new product and its stock")
+    r = act(st, "product.delete", {"id": pid2})
+    ok(r.status == 200 and not d1(f"SELECT id FROM products WHERE id = '{pid2}'") and counts(pid2) == {}, "product.delete removes the product and its stock")
+    tombs = {(t["tbl"], t["row_id"]) for t in d1("SELECT tbl, row_id FROM tombstones WHERE tbl IN ('products', 'stock')")}
+    ok(("products", pid2) in tombs and ("stock", f"{pid2}|wh1") in tombs and ("stock", f"{pid2}|wh3") in tombs, "tombstones for the product and its stock rows")
+    ok(act(st, "product.delete", {"id": pid2}).status == 404, "deleting it again -> 404")
+    ok(act(ac, "product.delete", {"id": pid}).status == 403, "accounts calling product.delete -> 403")
+
+    audit = {x["action"] for x in d1("SELECT DISTINCT action FROM audit_log")}
+    ok({"product.save", "product.delete", "stock.apply"} <= audit, "product and stock changes write audit rows")
+
+    products_ui(p, brand)
+
+
+def products_ui(p, brand):
+    """Products and Stock pages in the browser: add a product with a photo from a file, then add stock."""
+    import os
+    import tempfile
+
+    png = os.path.join(tempfile.gettempdir(), "vk-e2e-watch.png")
+    try:
+        from PIL import Image, ImageDraw
+
+        img = Image.new("RGB", (1600, 1600), (245, 245, 245))
+        ImageDraw.Draw(img).ellipse((400, 400, 1200, 1200), fill=(22, 22, 22))
+        img.save(png)
+    except ImportError:
+        with open(png, "wb") as f:
+            f.write(base64.b64decode(TINY_WEBP))
+
+    br = browser(p)
+    bc = context(br, viewport={"width": 1440, "height": 900})
+    bc.add_init_script("for (const r of ['super','staff','accounts']) localStorage.setItem('vk.guide.seen.' + r, '1')")
+    pg = bc.new_page()
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.on("console", lambda m: m.type == "error" and "401" not in m.text and errors.append(m.text))
+    d1("DELETE FROM auth_failures")
+    pg.goto(BASE + "/vk-admin", wait_until="load")
+    pg.wait_for_selector("#admin-id", timeout=20000)
+    pg.fill("#admin-id", P_STAFF)
+    pg.fill("#admin-pw", PW)
+    pg.click("button[type=submit]")
+    pg.wait_for_url("**/vk-admin/home", timeout=20000)
+
+    pg.goto(BASE + "/vk-admin/products", wait_until="load")
+    pg.get_by_text("E2E Navigator II").first.wait_for(timeout=20000)
+    pg.get_by_role("button", name="Add product").first.click()
+    dlg = pg.locator("dialog[open]")
+    dlg.wait_for(timeout=10000)
+    dlg.locator("input[type=file]").set_input_files(png)
+    try:
+        dlg.locator("img[src^='/api/media/']").first.wait_for(timeout=20000)
+        ok(True, "a photo picked from a file is resized, uploaded and shown")
+    except Exception:
+        ok(False, "a photo picked from a file is resized, uploaded and shown")
+    src = dlg.locator("img[src^='/api/media/']").first.get_attribute("src") or ""
+    mime = d1(f"SELECT mime, size FROM photos WHERE id = '{src.rsplit('/', 1)[-1]}'", db="vk-watches-media")
+    ok(bool(mime) and mime[0]["mime"] in ("image/webp", "image/jpeg") and mime[0]["size"] <= 600_000, f"the uploaded photo is a small WebP/JPEG ({mime})")
+    dlg.get_by_placeholder("e.g. Heritage Diver 41").fill("E2E From Browser")
+    dlg.locator("label", has_text="Product code").locator("input").fill("E2EP-UI")
+    dlg.locator("label", has_text="Brand").locator("select").select_option(value=brand)
+    dlg.get_by_role("button", name="Women", exact=True).click()
+    for label, value in (("Wholesale", "1200"), ("Reseller", "1500"), ("Normal", "1900")):
+        dlg.locator("label").filter(has=pg.get_by_text(label, exact=True)).locator("input").fill(value)
+    dlg.get_by_role("button", name="Add product", exact=True).click()
+    row = []
+    for _ in range(30):
+        row = d1("SELECT id, photos, price_regular FROM products WHERE code = 'E2EP-UI'")
+        if row:
+            break
+        time.sleep(0.5)
+    ok(bool(row) and json.loads(row[0]["photos"]) == [src] and row[0]["price_regular"] == 1900, f"the product form saves to D1 with the photo ({row})")
+    try:
+        dlg.wait_for(state="detached", timeout=10000)
+        ok(True, "the product form closes after saving")
+    except Exception:
+        ok(False, "the product form closes after saving")
+    pg.screenshot(path=f"{os.environ.get('TEMP', '.')}/vk-products.png")
+
+    pg.goto(BASE + "/vk-admin/stock", wait_until="load")
+    item = pg.locator("li", has_text="E2E From Browser")
+    item.first.wait_for(timeout=20000)
+    item.first.get_by_role("button", name="Add", exact=True).click()
+    dlg = pg.locator("dialog[open]")
+    dlg.get_by_role("button", name="Review").click()
+    dlg.get_by_role("button", name="Yes, add stock").click()
+    pid = row[0]["id"] if row else ""
+    got = {}
+    for _ in range(30):
+        got = counts(pid)
+        if got:
+            break
+        time.sleep(0.5)
+    ok(got == {"wh1": 1}, f"the Stock page adds 1 unit in Warehouse 1 ({got})")
+    try:
+        pg.get_by_text("E2E From Browser: stock saved (1 total)").first.wait_for(timeout=10000)
+        ok(True, "the Stock page shows the saved toast")
+    except Exception:
+        ok(False, "the Stock page shows the saved toast")
+    # A refused change keeps the dialog open with the error.
+    item.first.get_by_role("button", name="Remove", exact=True).click()
+    dlg = pg.locator("dialog[open]")
+    # The reason chips sit inside a <label>, so pick them by text, not by role.
+    dlg.locator("button[aria-pressed]", has_text="Damaged").click()
+    dlg.get_by_role("button", name="Review").click()
+    # Someone else sold the last unit while this dialog was open.
+    d1(f"UPDATE stock SET qty = 0 WHERE product_id = '{pid}'")
+    dlg.get_by_role("button", name="Yes, remove stock").click()
+    try:
+        pg.get_by_text("Only 0 in Warehouse 1.").first.wait_for(timeout=10000)
+        ok(dlg.count() == 1, "a refused stock change shows the error and keeps the dialog open")
+    except Exception:
+        ok(False, "a refused stock change shows the error and keeps the dialog open")
+    pg.screenshot(path=f"{os.environ.get('TEMP', '.')}/vk-stock.png")
+    errors = [e for e in errors if "409" not in e]
+    ok(not errors, f"no page or console errors on Products and Stock {errors[:3]}")
+    br.close()
+
+
 with sync_playwright() as pw:
     if PART == "people":
         people(pw)
+    elif PART == "products":
+        products(pw)
     else:
         ok(False, f"unknown part {PART}")
 

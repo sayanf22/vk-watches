@@ -27,16 +27,28 @@ export async function runDueRecurring(env: Env, now: number): Promise<void> {
   void now;
 }
 
-/** Deletes unused photos once a day. Filled in by stage 4 (FEAT-004). */
+/**
+ * Once a day (the 20:00-20:14 UTC run, 01:30 India time): deletes up to 50 photos that
+ * no product uses and that are older than 1 day (a photo uploaded in a form that is
+ * still open is newer than that).
+ */
 export async function cleanupMedia(env: Env, now: number): Promise<void> {
-  void env;
-  void now;
+  const d = new Date(now);
+  if (d.getUTCHours() !== 20 || d.getUTCMinutes() >= 15) return;
+  const [used, old] = await Promise.all([
+    // '/api/media/' is 11 characters, so the id starts at character 12.
+    env.DB.prepare("SELECT DISTINCT substr(j.value, 12) AS id FROM products, json_each(products.photos) AS j").all<{ id: string }>(),
+    env.MEDIA.prepare("SELECT id FROM photos WHERE created_at < ?1 ORDER BY created_at LIMIT 200").bind(now - 86_400_000).all<{ id: string }>(),
+  ]);
+  const keep = new Set(used.results.map((r) => r.id));
+  const drop = old.results.map((r) => r.id).filter((x) => !keep.has(x)).slice(0, 50);
+  if (!drop.length) return;
+  await env.MEDIA.batch(drop.map((x) => env.MEDIA.prepare("DELETE FROM photos WHERE id = ?1").bind(x)));
 }
 
 export async function handleScheduled(c: Scheduled, env: Env): Promise<void> {
   const now = Date.now();
   await expireSessions(env, now);
   await runDueRecurring(env, now);
-  await cleanupMedia(env, now);
-  void c;
+  await cleanupMedia(env, c.scheduledTime || now);
 }
