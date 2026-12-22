@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Minus, Plus, ShoppingBag, Trash2, Undo2, UsersRound } from "lucide-react";
-import { byLine, useAdminSession } from "@/lib/admin/auth";
+import { useAction } from "@/lib/admin/api";
 import {
   allocate,
   fmtDateTime,
@@ -12,16 +12,14 @@ import {
   returnedFor,
   totalStock,
   TYPE_LABEL,
-  uid,
   useDB,
-  writeDB,
   type DB,
   type LineItem,
   type PaymentStatus,
   type Product,
   type Sale,
 } from "@/lib/admin/db";
-import { accountOfMode, postRefund, postSalePayment, returnedValue, saleNet, saleTotal } from "@/lib/admin/money";
+import { accountOfMode, returnedValue, saleNet, saleTotal } from "@/lib/admin/money";
 import { formatPrice } from "@/lib/catalogue";
 import { formatPhone } from "@/lib/settings";
 import type { CustomerType } from "@/lib/types";
@@ -181,7 +179,7 @@ export function SalesPage() {
 
 function SaleView({ sale, db, onClose, onReturn }: { sale: Sale; db: DB; onClose: () => void; onReturn: () => void }) {
   const router = useRouter();
-  const me = useAdminSession();
+  const [run] = useAction();
   const back = db.returns.filter((r) => r.saleId === sale.id);
   const net = saleNet(db, sale);
   const modes = db.paymentModes.filter((m) => m.active && accountOfMode(db, m.id));
@@ -190,15 +188,8 @@ function SaleView({ sale, db, onClose, onReturn }: { sale: Sale; db: DB; onClose
   const mode = db.paymentModes.find((m) => m.id === modeId);
   const account = db.accounts.find((a) => a.id === accountOfMode(db, modeId));
 
-  const markPaid = () => {
-    writeDB((d) => {
-      const s = d.sales.find((x) => x.id === sale.id)!;
-      if (s.paymentStatus === "paid") return false;
-      s.paymentStatus = "paid";
-      s.paymentModeId = modeId;
-      s.paidAt = Date.now();
-      postSalePayment(d, s, s.paidAt, me ? byLine(me) : "");
-    });
+  const markPaid = async () => {
+    if (!(await run("sale.markPaid", { saleId: sale.id, paymentModeId: modeId }))) return false;
     toast(`Sale #${sale.no} marked as paid`);
   };
 
@@ -305,7 +296,9 @@ export interface SaleSeed { customerId?: string; items?: { productId: string; qt
 
 export function SaleForm({ initial, onClose }: { initial?: SaleSeed; onClose: () => void }) {
   const db = useDB()!;
-  const me = useAdminSession();
+  const [run, busy] = useAction();
+  /** One id per form: if the answer is lost and Save is tapped again, the server finds the same sale. */
+  const [saleId] = useState(() => crypto.randomUUID());
   const [customerId, setCustomerId] = useState<string | null>(initial?.customerId ?? null);
   const customer = db.customers.find((c) => c.id === customerId);
   const type: CustomerType = customer?.type ?? "regular";
@@ -369,43 +362,23 @@ export function SaleForm({ initial, onClose }: { initial?: SaleSeed; onClose: ()
   const ok = !errs.customer && !errs.items && !errs.mode;
   const account = db.accounts.find((a) => a.id === accountOfMode(db, modeId));
 
-  const save = () => {
+  const save = async () => {
     setTried(true);
     if (!ok || !customer) {
       setPane("order");
       return;
     }
-    let no = 0;
-    let failed: string | null = null;
-    writeDB((d) => {
-      const now = Date.now();
-      const by = me ? byLine(me) : "";
-      const items: LineItem[] = [];
-      for (const l of cart) {
-        const p = d.products.find((x) => x.id === l.productId);
-        const parts = p ? allocate(p, l.qty) : null;
-        if (!p || !parts) {
-          failed = p?.name ?? "A watch";
-          return false;
-        }
-        for (const part of parts) items.push({ productId: p.id, warehouseId: part.warehouseId, qty: part.qty, rate: l.rate ?? p.prices[type] });
-      }
-      d.counters.sale += 1;
-      no = d.counters.sale;
-      const sale: Sale = {
-        id: uid(), no, at: now, customerId: customer.id, customerName: customer.name, mobile: customer.mobile, customerType: type, items,
-        paymentStatus: status, paymentModeId: status === "paid" ? modeId : null, paidAt: status === "paid" ? now : undefined, note: note.trim(), by,
-      };
-      d.sales.unshift(sale);
-      for (const i of items) {
-        const p = d.products.find((x) => x.id === i.productId)!;
-        p.stock[i.warehouseId] = (p.stock[i.warehouseId] ?? 0) - i.qty;
-        d.moves.unshift({ id: uid(), at: now, productId: p.id, warehouseId: i.warehouseId, qty: -i.qty, reason: "sale", by, note: `Sale #${no}` });
-      }
-      postSalePayment(d, sale, now, by);
+    const r = await run<{ no: number }>("sale.create", {
+      id: saleId,
+      customerId: customer.id,
+      customerType: type,
+      lines: cart.map((l) => ({ productId: l.productId, qty: l.qty, rate: l.rate ?? null })),
+      status,
+      paymentModeId: status === "paid" ? modeId : null,
+      note: note.trim(),
     });
-    if (failed) return toast(`${failed} doesn't have enough stock now. Check the quantities.`, "bad");
-    toast(`Sale #${no} saved${status === "unpaid" ? " as Not paid" : ""}`);
+    if (!r) return;
+    toast(`Sale #${r.no} saved${status === "unpaid" ? " as Not paid" : ""}`);
     onClose();
   };
 
@@ -432,8 +405,8 @@ export function SaleForm({ initial, onClose }: { initial?: SaleSeed; onClose: ()
               Review order <ArrowRight className="size-4" aria-hidden />
             </Button>
           )}
-          <Button onClick={save} className={pane === "products" ? "max-lg:hidden" : ""}>
-            <Check className="size-4" aria-hidden /> Save sale
+          <Button onClick={save} disabled={busy} className={pane === "products" ? "max-lg:hidden" : ""}>
+            <Check className="size-4" aria-hidden /> {busy ? "Saving…" : "Save sale"}
           </Button>
         </>
       }
@@ -703,7 +676,8 @@ export function ReturnsPage() {
 
 function ReturnForm({ saleId, onClose }: { saleId?: string; onClose: () => void }) {
   const db = useDB()!;
-  const me = useAdminSession();
+  const [run, busy] = useAction();
+  const [returnId] = useState(() => crypto.randomUUID());
   const [sid, setSid] = useState(saleId ?? "");
   const [find, setFind] = useState("");
   const [qty, setQty] = useState<Record<string, number>>({});
@@ -732,26 +706,17 @@ function ReturnForm({ saleId, onClose }: { saleId?: string; onClose: () => void 
   const refund = lineTotal(lines);
   const err = !sale ? "Pick the sale." : lines.length === 0 ? "Pick at least one watch that came back." : paid && !pm ? "Pick how you refunded." : null;
 
-  const save = () => {
+  const save = async () => {
     if (err || !sale) return;
-    const by = me ? byLine(me) : "";
-    let no = 0;
-    writeDB((d) => {
-      d.counters.ret += 1;
-      no = d.counters.ret;
-      const now = Date.now();
-      const s = d.sales.find((x) => x.id === sale.id)!;
-      const ret = { id: uid(), no, at: now, saleId: sale.id, items: lines, reason: reason.trim(), refundModeId: s.paymentStatus === "paid" ? pm : "", by };
-      d.returns.unshift(ret);
-      for (const i of lines) {
-        const p = d.products.find((x) => x.id === i.productId);
-        if (!p) continue;
-        p.stock[i.warehouseId] = (p.stock[i.warehouseId] ?? 0) + i.qty;
-        d.moves.unshift({ id: uid(), at: now, productId: p.id, warehouseId: i.warehouseId, qty: i.qty, reason: "return", by, note: `Return #R${no}` });
-      }
-      postRefund(d, ret, s);
+    const r = await run<{ no: number; refunded?: boolean }>("return.create", {
+      id: returnId,
+      saleId: sale.id,
+      lines: lines.map((i) => ({ productId: i.productId, warehouseId: i.warehouseId, qty: i.qty })),
+      reason: reason.trim(),
+      refundModeId: paid ? pm : null,
     });
-    toast(`Return #R${no} saved. Stock added back${paid ? " and the refund recorded" : ""}.`);
+    if (!r) return;
+    toast(`Return #R${r.no} saved. Stock added back${r.refunded ? " and the refund recorded" : ""}.`);
     onClose();
   };
 
@@ -765,7 +730,7 @@ function ReturnForm({ saleId, onClose }: { saleId?: string; onClose: () => void 
         <>
           <span className="mr-auto text-base font-extrabold">{paid ? "Refund" : "Reduces due"} {formatPrice(refund)}</span>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={!!err}>Save return</Button>
+          <Button onClick={save} disabled={!!err || busy}>{busy ? "Saving…" : "Save return"}</Button>
         </>
       }
     >

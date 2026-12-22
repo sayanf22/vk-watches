@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Lock, Repeat2, Trash2 } from "lucide-react";
-import { byLine, useAdminSession } from "@/lib/admin/auth";
-import { fmtDate, uid, useDB, writeDB, type Account, type AccountGroup, type Repeat, type Txn, type TxnKind } from "@/lib/admin/db";
-import { ACCOUNT_GROUP_LABEL, accountBalance, bounds, periodLabel, runRecurring, shiftPeriod, type PeriodKind } from "@/lib/admin/money";
+import { useAction } from "@/lib/admin/api";
+import { fmtDate, useDB, type Account, type AccountGroup, type Repeat, type Txn, type TxnKind } from "@/lib/admin/db";
+import { ACCOUNT_GROUP_LABEL, accountBalance, bounds, periodLabel, shiftPeriod, type PeriodKind } from "@/lib/admin/money";
 import { formatPrice } from "@/lib/catalogue";
 import { Button, ConfirmDialog, Field, Input, Modal, Segments, Select, Textarea, Toggle, toast, useNow } from "../ui";
 
@@ -74,7 +74,9 @@ export function TxnForm({
   onClose: () => void;
 }) {
   const db = useDB()!;
-  const me = useAdminSession();
+  const [run, busy] = useAction();
+  /** New entries get their id here, so a repeated Save can't add the entry twice. */
+  const [newId] = useState(() => crypto.randomUUID());
   const accounts = db.accounts.filter((a) => a.active || a.id === txn?.accountId || a.id === txn?.toAccountId);
   const locked = !!txn && (txn.source === "sale" || txn.source === "refund");
 
@@ -122,27 +124,19 @@ export function TxnForm({
     );
   }
 
-  const save = () => {
+  const save = async () => {
     setTried(true);
     if (!ok) return;
     const at = fromInputDate(date);
-    const by = me ? byLine(me) : "";
-    writeDB((d) => {
-      const base = {
-        kind, amount: amt, accountId, toAccountId: kind === "transfer" ? to : undefined,
-        categoryId: kind === "transfer" ? undefined : categoryId, note: note.trim(),
-      };
-      if (txn) {
-        const t = d.txns.find((x) => x.id === txn.id);
-        if (!t) return false;
-        Object.assign(t, base, { at });
-      } else if (repeat) {
-        d.recurring.push({ id: uid(), ...base, repeat: repeatKind, nextAt: at, anchorDay: new Date(at).getDate(), active: true, by });
-        runRecurring(d, Date.now());
-      } else {
-        d.txns.push({ id: uid(), at, source: "manual", by, ...base });
-      }
-    });
+    const base = {
+      kind, amount: amt, accountId, toAccountId: kind === "transfer" ? to : null,
+      categoryId: kind === "transfer" ? null : categoryId, note: note.trim(),
+    };
+    const r =
+      !txn && repeat
+        ? await run("recurring.save", { id: newId, ...base, repeat: repeatKind, nextAt: at, anchorDay: new Date(at).getDate() })
+        : await run("txn.save", { id: txn?.id ?? newId, ...base, at });
+    if (!r) return;
     toast(txn ? "Entry saved" : repeat ? "Repeating entry set up" : "Entry saved");
     onClose();
   };
@@ -160,7 +154,7 @@ export function TxnForm({
             </Button>
           )}
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={save}>Save</Button>
+          <Button onClick={save} disabled={busy}>Save</Button>
         </>
       }
     >
@@ -243,10 +237,8 @@ export function TxnForm({
         confirmLabel="Yes, delete"
         tone="danger"
         onClose={() => setAskDelete(false)}
-        onConfirm={() => {
-          writeDB((d) => {
-            d.txns = d.txns.filter((t) => t.id !== txn!.id);
-          });
+        onConfirm={async () => {
+          if (!(await run("txn.delete", { id: txn!.id }))) return false;
           toast("Entry deleted");
           onClose();
         }}
@@ -281,6 +273,7 @@ export function KindIcon({ kind }: { kind: TxnKind }) {
 
 export function AccountForm({ account, onClose }: { account: Account | null; onClose: () => void }) {
   const db = useDB()!;
+  const [run, busy] = useAction();
   const [name, setName] = useState(account?.name ?? "");
   const [group, setGroup] = useState<AccountGroup>(account?.group ?? "bank");
   const [opening, setOpening] = useState(account ? String(account.openingBalance) : "0");
@@ -305,14 +298,13 @@ export function AccountForm({ account, onClose }: { account: Account | null; onC
           )}
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button
-            onClick={() => {
+            disabled={busy}
+            onClick={async () => {
               setTried(true);
               if (err) return;
               const ob = Number(opening.replace(/[^\d-]/g, "")) || 0;
-              writeDB((d) => {
-                if (account) Object.assign(d.accounts.find((a) => a.id === account.id)!, { name: name.trim(), group, openingBalance: ob, active });
-                else d.accounts.push({ id: uid(), name: name.trim(), group, openingBalance: ob, active: true, createdAt: Date.now() });
-              });
+              const r = await run("account.save", { id: account?.id ?? null, name: name.trim(), group, openingBalance: ob, active: account ? active : true });
+              if (!r) return;
               toast("Account saved");
               onClose();
             }}
@@ -341,10 +333,8 @@ export function AccountForm({ account, onClose }: { account: Account | null; onC
         confirmLabel="Yes, delete"
         tone="danger"
         onClose={() => setAskDelete(false)}
-        onConfirm={() => {
-          writeDB((d) => {
-            d.accounts = d.accounts.filter((a) => a.id !== account!.id);
-          });
+        onConfirm={async () => {
+          if (!(await run("account.delete", { id: account!.id }))) return false;
           toast("Account deleted");
           onClose();
         }}
@@ -359,16 +349,15 @@ export function AccountForm({ account, onClose }: { account: Account | null; onC
 
 export function CategoryManager({ onClose }: { onClose: () => void }) {
   const db = useDB()!;
+  const [run, busy] = useAction();
   const [name, setName] = useState({ income: "", expense: "" });
   const used = (id: string) => db.txns.some((t) => t.categoryId === id) || db.recurring.some((r) => r.categoryId === id);
-  const add = (kind: "income" | "expense") => {
+  const add = async (kind: "income" | "expense") => {
     const n = name[kind].trim();
     if (n.length < 2) return;
     if (db.moneyCategories.some((c) => c.kind === kind && c.name.toLowerCase() === n.toLowerCase())) return toast(`${n} is already there`, "bad");
-    writeDB((d) => {
-      d.moneyCategories.push({ id: uid(), kind, name: n });
-    });
-    setName({ ...name, [kind]: "" });
+    if (!(await run("moneyCategory.add", { kind, name: n }))) return;
+    setName((s) => ({ ...s, [kind]: "" }));
   };
   return (
     <Modal open onClose={onClose} title="Income and expense categories" footer={<Button onClick={onClose}>Done</Button>}>
@@ -381,7 +370,7 @@ export function CategoryManager({ onClose }: { onClose: () => void }) {
               className="mt-2 flex gap-2"
             >
               <Input value={name[kind]} onChange={(e) => setName({ ...name, [kind]: e.target.value.slice(0, 30) })} placeholder={kind === "expense" ? "e.g. Insurance" : "e.g. Commission"} aria-label={`New ${kind} category`} />
-              <Button type="submit" disabled={name[kind].trim().length < 2} className="h-12">Add</Button>
+              <Button type="submit" disabled={name[kind].trim().length < 2 || busy} className="h-12">Add</Button>
             </form>
             <ul className="mt-2 divide-y divide-line rounded-2xl border border-line">
               {db.moneyCategories.filter((c) => c.kind === kind).map((c) => (
@@ -392,12 +381,11 @@ export function CategoryManager({ onClose }: { onClose: () => void }) {
                     <input
                       defaultValue={c.name}
                       aria-label={`Rename ${c.name}`}
-                      onBlur={(e) => {
-                        const v = e.target.value.trim().slice(0, 30);
-                        if (v.length < 2 || v === c.name) return void (e.target.value = c.name);
-                        writeDB((d) => {
-                          d.moneyCategories.find((x) => x.id === c.id)!.name = v;
-                        });
+                      onBlur={async (e) => {
+                        const input = e.target;
+                        const v = input.value.trim().slice(0, 30);
+                        if (v.length < 2 || v === c.name) return void (input.value = c.name);
+                        if (!(await run("moneyCategory.rename", { id: c.id, name: v }))) input.value = c.name;
                       }}
                       className="h-10 min-w-0 flex-1 rounded-lg bg-transparent px-1 text-sm font-bold outline-none focus:bg-paper"
                     />
@@ -406,14 +394,9 @@ export function CategoryManager({ onClose }: { onClose: () => void }) {
                     <button
                       type="button"
                       aria-label={`Delete ${c.name}`}
-                      disabled={used(c.id)}
+                      disabled={used(c.id) || busy}
                       title={used(c.id) ? "In use, so it can't be deleted" : "Delete"}
-                      onClick={() =>
-                        writeDB((d) => {
-                          d.moneyCategories = d.moneyCategories.filter((x) => x.id !== c.id);
-                          delete d.budgets[c.id];
-                        })
-                      }
+                      onClick={() => void run("moneyCategory.delete", { id: c.id })}
                       className="flex size-8 items-center justify-center rounded-full text-slate hover:bg-paper hover:text-ink disabled:opacity-30"
                     >
                       <Trash2 className="size-4" aria-hidden />
@@ -434,6 +417,7 @@ export function CategoryManager({ onClose }: { onClose: () => void }) {
 
 export function BudgetForm({ id, label, onClose }: { id: string; label: string; onClose: () => void }) {
   const db = useDB()!;
+  const [run, busy] = useAction();
   const [amount, setAmount] = useState(db.budgets[id] ? String(db.budgets[id]) : "");
   return (
     <Modal
@@ -446,10 +430,9 @@ export function BudgetForm({ id, label, onClose }: { id: string; label: string; 
             <Button
               variant="danger"
               className="mr-auto"
-              onClick={() => {
-                writeDB((d) => {
-                  delete d.budgets[id];
-                });
+              disabled={busy}
+              onClick={async () => {
+                if (!(await run("budget.delete", { id }))) return;
                 toast("Budget removed");
                 onClose();
               }}
@@ -459,11 +442,9 @@ export function BudgetForm({ id, label, onClose }: { id: string; label: string; 
           )}
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button
-            disabled={!(Number(amount) > 0)}
-            onClick={() => {
-              writeDB((d) => {
-                d.budgets[id] = Number(amount);
-              });
+            disabled={!(Number(amount) > 0) || busy}
+            onClick={async () => {
+              if (!(await run("budget.set", { id, amount: Number(amount) }))) return;
               toast("Budget saved");
               onClose();
             }}

@@ -9,7 +9,9 @@ Parts:
   products stage 4: photo upload to the media D1 (dedupe, type and size checks, caching),
            product.save / product.delete, stock add / remove / move / set, Sold out in the
            customer catalogue, roles, and the Products and Stock pages in the browser.
-  (money is added by a later stage)
+  money    stage 5: sales (Paid / Not paid / mark paid), returns, idempotent retries, refused sales and
+           returns, Money Manager entries, transfers, accounts, categories, budgets, repeating entries
+           with the local cron, balances, roles, and Sales / Customers / Money Manager in the browser.
 
 Works on a database that api_security.py already used: it resets the Super Admin to the
 first-login secret and removes its own e2e rows before starting.
@@ -751,6 +753,12 @@ def products_ui(p, brand):
     dlg = pg.locator("dialog[open]")
     dlg.get_by_role("button", name="Review").click()
     dlg.get_by_role("button", name="Yes, add stock").click()
+    # The toast stays 3.2 s, so look for it before the (slow) d1 checks.
+    try:
+        pg.get_by_text("E2E From Browser: stock saved (1 total)").first.wait_for(timeout=10000)
+        ok(True, "the Stock page shows the saved toast")
+    except Exception:
+        ok(False, "the Stock page shows the saved toast")
     pid = row[0]["id"] if row else ""
     got = {}
     for _ in range(30):
@@ -759,11 +767,6 @@ def products_ui(p, brand):
             break
         time.sleep(0.5)
     ok(got == {"wh1": 1}, f"the Stock page adds 1 unit in Warehouse 1 ({got})")
-    try:
-        pg.get_by_text("E2E From Browser: stock saved (1 total)").first.wait_for(timeout=10000)
-        ok(True, "the Stock page shows the saved toast")
-    except Exception:
-        ok(False, "the Stock page shows the saved toast")
     # A refused change keeps the dialog open with the error.
     item.first.get_by_role("button", name="Remove", exact=True).click()
     dlg = pg.locator("dialog[open]")
@@ -784,11 +787,546 @@ def products_ui(p, brand):
     br.close()
 
 
+# ======================================================================
+# --part money (stage 5): sales, mark paid, returns, Money Manager, recurring + cron
+# ======================================================================
+
+import calendar
+import re
+import uuid
+from datetime import datetime, timezone
+
+M_STAFF = "e2e-money-staff"
+M_ACC = "e2e.money.accounts"
+MOB_MONEY = "9123400007"
+IST = 19_800_000
+DAY = 86_400_000
+LOCKED = "Change this from Sales or Returns."
+NO_ACCOUNT = "This payment mode has no account. Set it in Payment modes."
+
+
+def run_cron(ctx):
+    for path in ("/cdn-cgi/local/scheduled?cron=*/15+*+*+*+*", "/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*"):
+        if api(ctx, "GET", path, origin=None).status == 200:
+            return path
+    return None
+
+
+def ist_advance(at, repeat, anchor):
+    """Same as advance() in src/lib/admin/money.ts (India time)."""
+    if repeat == "weekly":
+        return at + 7 * DAY
+    x = datetime.fromtimestamp((at + IST) / 1000, tz=timezone.utc)
+    y, m = (x.year + x.month // 12, x.month % 12 + 1) if repeat == "monthly" else (x.year + 1, x.month)
+    d = min(anchor, calendar.monthrange(y, m)[1])
+    return int(datetime(y, m, d, x.hour, x.minute, tzinfo=timezone.utc).timestamp() * 1000) - IST
+
+
+def ist_day(t):
+    x = datetime.fromtimestamp((t + IST) / 1000, tz=timezone.utc)
+    return x
+
+
+def day_key(t):
+    x = ist_day(t)
+    return f"{x.year}-{x.month}-{x.day}"
+
+
+def fmt_inr(n):
+    """formatPrice(): en-IN grouping, e.g. 105000 -> ₹1,05,000."""
+    s = str(abs(n))
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            parts.insert(0, head)
+        s = ",".join(parts) + "," + tail
+    return ("-" if n < 0 else "") + "₹" + s
+
+
+def full_rows(ctx):
+    """Full paged sync as the panel does it; rows merged by id per table."""
+    out, cursors = {}, None
+    for _ in range(50):
+        r = sync(ctx, cursors=cursors)
+        for k, rows in (r.json or {}).get("rows", {}).items():
+            for row in rows:
+                out.setdefault(k, {})[row["id"]] = row
+        cursors = {**(cursors or {}), **(r.json or {}).get("cursors", {})}
+        if not (r.json or {}).get("more"):
+            break
+    return {k: list(v.values()) for k, v in out.items()}
+
+
+def panel_balances(ctx):
+    """accountBalance() from src/lib/admin/money.ts, on synced rows."""
+    rows = full_rows(ctx)
+    bal = {a["id"]: a["openingBalance"] for a in rows.get("accounts", [])}
+    for t in rows.get("txns", []):
+        if t["kind"] == "income":
+            bal[t["accountId"]] = bal.get(t["accountId"], 0) + t["amount"]
+        elif t["kind"] == "expense":
+            bal[t["accountId"]] = bal.get(t["accountId"], 0) - t["amount"]
+        else:
+            bal[t["accountId"]] = bal.get(t["accountId"], 0) - t["amount"]
+            bal[t["toAccountId"]] = bal.get(t["toAccountId"], 0) + t["amount"]
+    return bal
+
+
+def db_balance(acc_id):
+    return d1(
+        "SELECT a.opening_balance"
+        " + COALESCE((SELECT SUM(CASE kind WHEN 'income' THEN amount ELSE -amount END) FROM txns WHERE account_id = a.id), 0)"
+        " + COALESCE((SELECT SUM(amount) FROM txns WHERE kind = 'transfer' AND to_account_id = a.id), 0) AS b"
+        f" FROM accounts a WHERE a.id = '{acc_id}'"
+    )[0]["b"]
+
+
+def money_setup():
+    cust = f"(SELECT id FROM customers WHERE mobile = '{MOB_MONEY}')"
+    sales = f"(SELECT id FROM sales WHERE customer_id IN {cust})"
+    accs = "(SELECT id FROM accounts WHERE name LIKE 'E2EM %')"
+    recs = f"(SELECT id FROM recurring WHERE note LIKE 'E2EM%' OR account_id IN {accs})"
+    d1(
+        "DELETE FROM auth_failures; "
+        "UPDATE users SET pass_hash = NULL WHERE id = 'super'; "
+        "DELETE FROM users WHERE login LIKE 'e2e-money%' OR login LIKE 'e2e.money%'; "
+        f"DELETE FROM txns WHERE sale_id IN {sales} OR note LIKE 'E2EM%' OR recurring_id IN {recs} OR account_id IN {accs} OR to_account_id IN {accs}; "
+        f"DELETE FROM returns WHERE sale_id IN {sales}; "
+        f"DELETE FROM sales WHERE customer_id IN {cust}; "
+        f"DELETE FROM customer_lists WHERE customer_id IN {cust}; "
+        f"DELETE FROM customers WHERE mobile = '{MOB_MONEY}'; "
+        f"DELETE FROM recurring WHERE id IN {recs}; "
+        "DELETE FROM payment_modes WHERE name LIKE 'E2EM %'; "
+        "DELETE FROM accounts WHERE name LIKE 'E2EM %'; "
+        "DELETE FROM money_categories WHERE name LIKE 'E2EM %'; "
+        "DELETE FROM budgets WHERE id <> 'total' AND id NOT IN (SELECT id FROM money_categories); "
+        "DELETE FROM stock_moves WHERE product_id LIKE 'e2em-%'; "
+        "DELETE FROM customer_lists WHERE product_id LIKE 'e2em-%'; "
+        "DELETE FROM stock WHERE product_id LIKE 'e2em-%'; "
+        "DELETE FROM products WHERE id LIKE 'e2em-%'; "
+        "DELETE FROM brands WHERE id = 'e2em-b1'; "
+        "UPDATE meta SET v = v + 1 WHERE k IN ('seq', 'cat_seq'); "
+        "INSERT INTO brands (id, name, ver) VALUES ('e2em-b1', 'E2EM Maker', (SELECT v FROM meta WHERE k='seq')); "
+        "INSERT INTO products (id, code, name, brand_id, category_ids, price_wholesale, price_reseller, price_regular, photos, specs, hidden, created_at, ver) VALUES "
+        "('e2em-p1', 'E2EM-1', 'E2EM Diver', 'e2em-b1', json_array('cat-men'), 1000, 1500, 2000, '[]', '[]', 0, 1700000000100, (SELECT v FROM meta WHERE k='seq')), "
+        "('e2em-p2', 'E2EM-2', 'E2EM Dress', 'e2em-b1', json_array('cat-women'), 3000, 3500, 4000, '[]', '[]', 0, 1700000000101, (SELECT v FROM meta WHERE k='seq')), "
+        "('e2em-p3', 'E2EM-3', 'E2EM Browser Watch', 'e2em-b1', json_array('cat-unisex'), 700, 800, 900, '[]', '[]', 0, 1700000000102, (SELECT v FROM meta WHERE k='seq')); "
+        "INSERT INTO stock (id, product_id, warehouse_id, qty, ver) VALUES "
+        "('e2em-p1|wh1', 'e2em-p1', 'wh1', 5, (SELECT v FROM meta WHERE k='seq')), "
+        "('e2em-p1|wh2', 'e2em-p1', 'wh2', 3, (SELECT v FROM meta WHERE k='seq')), "
+        "('e2em-p2|wh1', 'e2em-p2', 'wh1', 2, (SELECT v FROM meta WHERE k='seq')), "
+        "('e2em-p3|wh1', 'e2em-p3', 'wh1', 20, (SELECT v FROM meta WHERE k='seq'))"
+    )
+
+
+def stock_of(pid):
+    return {r["warehouse_id"]: r["qty"] for r in d1(f"SELECT warehouse_id, qty FROM stock WHERE product_id = '{pid}'")}
+
+
+def money(p):
+    money_setup()
+    sa, r = login(p, SUPER, INITIAL)
+    ok(r.status == 200, f"Super Admin signs in ({r.status})")
+    act(sa, "team.create", {"name": "E2E Money Staff", "login": M_STAFF, "role": "staff", "password": PW})
+    act(sa, "team.create", {"name": "E2E Money Accounts", "login": M_ACC, "role": "accounts", "password": PW})
+    st, r = login(p, M_STAFF, PW)
+    ok(r.status == 200, f"staff signs in ({r.status})")
+    ac, r = login(p, M_ACC, PW)
+    ok(r.status == 200, f"accounts signs in ({r.status})")
+
+    # ---------- set-up through the API (accounts role) ----------
+    r = act(ac, "account.save", {"name": "E2EM Cash", "group": "cash", "openingBalance": 1000})
+    cash = (r.json or {}).get("id")
+    ok(r.status == 200 and cash, f"accounts adds an account with an opening balance ({r.status} {r.json})")
+    bank = act(ac, "account.save", {"name": "E2EM Bank", "group": "bank", "openingBalance": 5000}).json.get("id")
+    ok(act(ac, "account.save", {"name": "e2em cash", "group": "cash", "openingBalance": 0}).status == 409, "a second account with the same name (any case) -> 409")
+    mode = act(ac, "paymentMode.add", {"name": "E2EM Pay", "accountId": cash}).json.get("id")
+    noacc = act(ac, "paymentMode.add", {"name": "E2EM NoAcc", "accountId": bank}).json.get("id")
+    act(ac, "paymentMode.update", {"id": noacc, "accountId": None})
+    r = act(ac, "customer.add", {"name": "E2EM Buyer", "mobile": MOB_MONEY, "type": "reseller", "kind": "business", "businessName": "E2EM Traders"})
+    cust = (r.json or {}).get("id")
+    ok(r.status == 200 and cust, f"accounts adds a B2B customer ({r.status})")
+
+    def sale(input_, who=None):
+        return act(who or ac, "sale.create", {"customerId": cust, "customerType": "reseller", "note": "", **input_})
+
+    def txns_where(cond):
+        return d1(f"SELECT id, kind, amount, account_id, category_id, source, note FROM txns WHERE {cond}")
+
+    # ---------- roles ----------
+    r = sale({"id": str(uuid.uuid4()), "lines": [{"productId": "e2em-p1", "qty": 1, "rate": None}], "status": "unpaid"}, who=st)
+    ok(r.status == 403, f"staff calling sale.create -> 403 ({r.status})")
+    ok(act(st, "txn.save", {}).status == 403 and act(st, "money.runDue", {}).status == 403, "staff calling Money Manager actions -> 403")
+
+    # ---------- paid sale ----------
+    no0 = d1("SELECT v FROM meta WHERE k = 'sale_no'")[0]["v"]
+    s1 = str(uuid.uuid4())
+    r = sale({"id": s1, "lines": [{"productId": "e2em-p1", "qty": 6, "rate": None}], "status": "paid", "paymentModeId": mode})
+    ok(r.status == 200 and r.json.get("no") == no0 + 1, f"accounts records a Paid sale of 6 (no {no0 + 1}) ({r.status} {r.json})")
+    s1_no = (r.json or {}).get("no")
+    t = txns_where(f"sale_id = '{s1}'")
+    ok(len(t) == 1 and t[0]["source"] == "sale" and t[0]["kind"] == "income" and t[0]["amount"] == 9000 and t[0]["account_id"] == cash and t[0]["category_id"] == "mc-sales",
+       f"exactly one source='sale' income of 9,000 (6 x reseller 1,500) into the mode's account ({t})")
+    ok(t and t[0]["note"] == f"Sale #{s1_no} · E2EM Buyer", f"its note is 'Sale #<no> · <customer>' ({t[0]['note'] if t else ''})")
+    ok(stock_of("e2em-p1") == {"wh1": 0, "wh2": 2}, f"stock taken from the fullest warehouse first ({stock_of('e2em-p1')})")
+    row = d1(f"SELECT items, payment_status, payment_mode_id, paid_at, customer_name, mobile, customer_type FROM sales WHERE id = '{s1}'")[0]
+    items = json.loads(row["items"])
+    ok(sorted((i["warehouseId"], i["qty"], i["rate"]) for i in items) == [("wh1", 5, 1500), ("wh2", 1, 1500)] and row["payment_status"] == "paid" and row["paid_at"],
+       f"sale items split per warehouse at the reseller rate, Paid ({items})")
+    mv = d1(f"SELECT warehouse_id, qty, reason, note FROM stock_moves WHERE product_id = 'e2em-p1' AND reason = 'sale'")
+    ok(sorted((m["warehouse_id"], m["qty"]) for m in mv) == [("wh1", -5), ("wh2", -1)] and all(m["note"] == f"Sale #{s1_no}" for m in mv), f"one 'sale' move per warehouse ({mv})")
+    pb = panel_balances(ac)
+    ok(pb.get(cash) == 10000 and db_balance(cash) == 10000, f"E2EM Cash balance = 1,000 opening + 9,000 (panel {pb.get(cash)})")
+
+    r = sale({"id": s1, "lines": [{"productId": "e2em-p1", "qty": 6, "rate": None}], "status": "paid", "paymentModeId": mode})
+    ok(r.status == 200 and r.json.get("no") == s1_no, f"sending the same sale id again returns the same no ({r.json})")
+    ok(len(txns_where(f"sale_id = '{s1}'")) == 1 and stock_of("e2em-p1") == {"wh1": 0, "wh2": 2} and d1("SELECT v FROM meta WHERE k = 'sale_no'")[0]["v"] == s1_no,
+       "... and still one txn, the same stock and the same sale_no")
+
+    # ---------- refused sales ----------
+    snap = "SELECT (SELECT v FROM meta WHERE k = 'sale_no') AS no, (SELECT COUNT(*) FROM txns) AS t, (SELECT COUNT(*) FROM sales) AS s, (SELECT group_concat(id || ':' || qty) FROM stock WHERE product_id LIKE 'e2em-%') AS st"
+    before = d1(snap)[0]
+    r = sale({"id": str(uuid.uuid4()), "lines": [{"productId": "e2em-p2", "qty": 1, "rate": None}, {"productId": "e2em-p1", "qty": 3, "rate": None}], "status": "paid", "paymentModeId": mode})
+    ok(r.status == 409 and r.json.get("error") == "E2EM Diver doesn't have enough stock now. Check the quantities.", f"a sale for more than stock -> 409 ({r.status} {r.json})")
+    r = sale({"id": str(uuid.uuid4()), "lines": [{"productId": "e2em-p1", "qty": 1, "rate": None}], "status": "paid", "paymentModeId": noacc})
+    ok(r.status == 400 and r.json.get("error") == NO_ACCOUNT, f"paid with a mode that has no account -> 400 ({r.json})")
+    ok(sale({"id": str(uuid.uuid4()), "lines": [{"productId": "e2em-p1", "qty": 1, "rate": None}], "status": "paid"}).status == 400, "Paid without a payment mode -> 400")
+    ok(sale({"id": str(uuid.uuid4()), "lines": [], "status": "unpaid"}).status == 400, "no watches -> 400")
+    ok(sale({"id": "not-a-uuid", "lines": [{"productId": "e2em-p1", "qty": 1, "rate": None}], "status": "unpaid"}).status == 400, "a sale id that is not a UUID -> 400")
+    ok(sale({"id": str(uuid.uuid4()), "lines": [{"productId": "e2em-p1", "qty": 1, "rate": 0}], "status": "unpaid"}).status == 400, "a rate of 0 -> 400")
+    ok(d1(snap)[0] == before, f"refused sales change nothing: stock, sale_no, sales and txns ({before})")
+
+    # ---------- Not paid, then mark paid ----------
+    s2 = str(uuid.uuid4())
+    r = sale({"id": s2, "lines": [{"productId": "e2em-p2", "qty": 1, "rate": 3333}], "status": "unpaid"})
+    ok(r.status == 200 and not txns_where(f"sale_id = '{s2}'"), f"a Not paid sale posts no txn ({r.status})")
+    ok(json.loads(d1(f"SELECT items FROM sales WHERE id = '{s2}'")[0]["items"])[0]["rate"] == 3333, "a changed rate is kept on the sale line")
+    ok(act(ac, "sale.markPaid", {"saleId": s2, "paymentModeId": noacc}).json.get("error") == NO_ACCOUNT, "mark paid with a mode without account -> 400")
+    r1 = act(ac, "sale.markPaid", {"saleId": s2, "paymentModeId": mode})
+    r2 = act(ac, "sale.markPaid", {"saleId": s2, "paymentModeId": mode})
+    t = txns_where(f"sale_id = '{s2}'")
+    ok(r1.status == 200 and r2.status == 409 and r2.json.get("error") == "Already paid", f"markPaid twice -> 200 then 409 Already paid ({r1.status} {r2.status})")
+    ok(len(t) == 1 and t[0]["amount"] == 3333, f"... and exactly one income txn of the net 3,333 ({t})")
+
+    # ---------- returns of a paid sale ----------
+    rt1 = str(uuid.uuid4())
+    rno0 = d1("SELECT v FROM meta WHERE k = 'return_no'")[0]["v"]
+    r = act(ac, "return.create", {"id": rt1, "saleId": s1, "lines": [{"productId": "e2em-p1", "warehouseId": "wh3", "qty": 2}], "reason": "E2EM strap", "refundModeId": mode})
+    ok(r.status == 200 and r.json.get("no") == rno0 + 1, f"return 2 of the paid sale ({r.status} {r.json})")
+    t = txns_where(f"return_id = '{rt1}'")
+    ok(len(t) == 1 and t[0]["source"] == "refund" and t[0]["kind"] == "expense" and t[0]["amount"] == 3000 and t[0]["account_id"] == cash and t[0]["category_id"] == "mc-refunds",
+       f"exactly one source='refund' expense of 3,000 (the returned value) ({t})")
+    ok(t and t[0]["note"] == f"Return #R{rno0 + 1} · sale #{s1_no} · E2EM Buyer", f"refund note ({t[0]['note'] if t else ''})")
+    ok(stock_of("e2em-p1") == {"wh1": 0, "wh2": 2, "wh3": 2}, f"returned units go into the chosen warehouse ({stock_of('e2em-p1')})")
+    r = act(ac, "return.create", {"id": rt1, "saleId": s1, "lines": [{"productId": "e2em-p1", "warehouseId": "wh3", "qty": 2}], "refundModeId": mode})
+    ok(r.status == 200 and r.json.get("no") == rno0 + 1 and len(txns_where(f"return_id = '{rt1}'")) == 1 and stock_of("e2em-p1").get("wh3") == 2,
+       "sending the same return id again returns the same no, one refund, same stock")
+    before = d1("SELECT (SELECT v FROM meta WHERE k = 'return_no') AS no, (SELECT COUNT(*) FROM txns) AS t")[0]
+    r = act(ac, "return.create", {"id": str(uuid.uuid4()), "saleId": s1, "lines": [{"productId": "e2em-p1", "warehouseId": "wh1", "qty": 5}], "refundModeId": mode})
+    ok(r.status == 409 and "can still be returned" in (r.json or {}).get("error", ""), f"returning more than sold minus returned -> 409 ({r.status} {r.json})")
+    ok(act(ac, "return.create", {"id": str(uuid.uuid4()), "saleId": s1, "lines": [{"productId": "e2em-p1", "warehouseId": "wh1", "qty": 1}]}).status == 400, "return of a paid sale without a refund mode -> 400")
+    ok(act(ac, "return.create", {"id": str(uuid.uuid4()), "saleId": s1, "lines": [{"productId": "e2em-p2", "warehouseId": "wh1", "qty": 1}], "refundModeId": mode}).status == 400, "returning a watch that is not in the sale -> 400")
+    ok(d1("SELECT (SELECT v FROM meta WHERE k = 'return_no') AS no, (SELECT COUNT(*) FROM txns) AS t")[0] == before, "refused returns change nothing")
+    pb = panel_balances(ac)
+    ok(pb.get(cash) == 1000 + 9000 + 3333 - 3000 and db_balance(cash) == pb.get(cash), f"E2EM Cash = 1,000 + 9,000 + 3,333 - 3,000 (panel {pb.get(cash)})")
+
+    # ---------- return of a Not paid sale, then mark paid ----------
+    s3 = str(uuid.uuid4())
+    r = sale({"id": s3, "lines": [{"productId": "e2em-p2", "qty": 1, "rate": None}, {"productId": "e2em-p1", "qty": 2, "rate": None}], "status": "unpaid"})
+    ok(r.status == 200, f"a Not paid sale of 3,500 + 2 x 1,500 ({r.status} {r.json})")
+    rt2 = str(uuid.uuid4())
+    r = act(ac, "return.create", {"id": rt2, "saleId": s3, "lines": [{"productId": "e2em-p1", "warehouseId": "wh1", "qty": 1}], "reason": ""})
+    ok(r.status == 200 and not txns_where(f"return_id = '{rt2}'"), f"return of a Not paid sale posts no txn ({r.status})")
+    ok(d1(f"SELECT refund_mode_id FROM returns WHERE id = '{rt2}'")[0]["refund_mode_id"] == "", "... and stores no refund mode")
+    act(ac, "sale.markPaid", {"saleId": s3, "paymentModeId": mode})
+    t = txns_where(f"sale_id = '{s3}' AND source = 'sale'")
+    ok(len(t) == 1 and t[0]["amount"] == 3500 + 3000 - 1500, f"a later markPaid posts total minus returned = 5,000 ({t})")
+
+    # ---------- Money Manager entries ----------
+    def txn(input_, who=None):
+        return act(who or ac, "txn.save", input_)
+
+    now = int(time.time() * 1000)
+    r = txn({"id": str(uuid.uuid4()), "kind": "transfer", "amount": 500, "at": now, "accountId": cash, "toAccountId": cash, "note": "E2EM same"})
+    ok(r.status == 400, f"transfer with the same from and to account -> 400 ({r.status} {r.json})")
+    tr = str(uuid.uuid4())
+    r = txn({"id": tr, "kind": "transfer", "amount": 500, "at": now, "accountId": cash, "toAccountId": bank, "note": "E2EM transfer"})
+    ok(r.status == 200, f"transfer 500 from E2EM Cash to E2EM Bank ({r.status} {r.json})")
+    ex = str(uuid.uuid4())
+    r = txn({"id": ex, "kind": "expense", "amount": 200, "at": now, "accountId": bank, "categoryId": "mc-rent", "note": "E2EM rent"})
+    ok(r.status == 200 and d1(f"SELECT source, by_line FROM txns WHERE id = '{ex}'")[0]["source"] == "manual", "a manual expense is saved as source 'manual'")
+    r = txn({"id": ex, "kind": "expense", "amount": 250, "at": now, "accountId": bank, "categoryId": "mc-rent", "note": "E2EM rent"})
+    ok(r.status == 200 and d1(f"SELECT amount FROM txns WHERE id = '{ex}'")[0]["amount"] == 250, "editing a manual entry saves the new amount")
+    ok(txn({"id": str(uuid.uuid4()), "kind": "income", "amount": 1, "at": now, "accountId": bank, "categoryId": "mc-rent"}).status == 400, "income with an expense category -> 400")
+    ok(txn({"id": str(uuid.uuid4()), "kind": "income", "amount": 1, "at": now, "accountId": bank, "categoryId": "mc-sales"}).status == 400, "a manual entry in the system Sales category -> 400")
+    ok(txn({"id": str(uuid.uuid4()), "kind": "expense", "amount": 0, "at": now, "accountId": bank, "categoryId": "mc-rent"}).status == 400, "amount 0 -> 400")
+    sale_txn = txns_where(f"sale_id = '{s1}'")[0]
+    r = txn({"id": sale_txn["id"], "kind": "income", "amount": 1, "at": now, "accountId": cash, "categoryId": "mc-sales"})
+    ok(r.status == 409 and r.json.get("error") == LOCKED, f"editing a source='sale' txn -> 409 ({r.status} {r.json})")
+    ok(act(ac, "txn.delete", {"id": sale_txn["id"]}).status == 409, "deleting a source='sale' txn -> 409")
+    ok(d1(f"SELECT amount FROM txns WHERE id = '{sale_txn['id']}'")[0]["amount"] == 9000, "the sale txn is unchanged")
+    pb = panel_balances(ac)
+    exp_cash = 1000 + 9000 + 3333 - 3000 + 5000 - 500
+    exp_bank = 5000 + 500 - 250
+    ok(pb.get(cash) == exp_cash and pb.get(bank) == exp_bank and db_balance(cash) == exp_cash and db_balance(bank) == exp_bank,
+       f"balances after the transfer and expense: cash {pb.get(cash)} (want {exp_cash}), bank {pb.get(bank)} (want {exp_bank})")
+    r = act(ac, "txn.delete", {"id": ex})
+    ok(r.status == 200 and not d1(f"SELECT id FROM txns WHERE id = '{ex}'") and d1(f"SELECT id FROM tombstones WHERE id = 'txns:{ex}'"), "deleting a manual entry removes it (with a tombstone)")
+    ok(panel_balances(ac).get(bank) == exp_bank + 250, "... and the bank balance goes back up")
+
+    # ---------- accounts ----------
+    ok(act(ac, "account.delete", {"id": cash}).status == 409, "deleting an account with entries -> 409")
+    spare = act(ac, "account.save", {"name": "E2EM Spare", "group": "wallet", "openingBalance": 0}).json.get("id")
+    r = act(ac, "account.save", {"id": spare, "name": "E2EM Spare 2", "group": "card", "openingBalance": -50, "active": False})
+    row = d1(f"SELECT name, grp, opening_balance, active FROM accounts WHERE id = '{spare}'")[0]
+    ok(r.status == 200 and row == {"name": "E2EM Spare 2", "grp": "card", "opening_balance": -50, "active": 0}, f"editing an account saves name, type, opening balance and in-use ({row})")
+    ok(act(ac, "account.delete", {"id": spare}).status == 200 and not d1(f"SELECT id FROM accounts WHERE id = '{spare}'"), "an unused account can be deleted")
+
+    # ---------- money categories ----------
+    r = act(ac, "moneyCategory.add", {"kind": "expense", "name": "E2EM Fuel"})
+    cat = (r.json or {}).get("id")
+    ok(r.status == 200 and cat, "add an expense category")
+    ok(act(ac, "moneyCategory.add", {"kind": "expense", "name": "e2em fuel"}).status == 409, "the same name again (any case) -> 409")
+    ok(act(ac, "moneyCategory.rename", {"id": cat, "name": "E2EM Fuel 2"}).status == 200 and d1(f"SELECT name FROM money_categories WHERE id = '{cat}'")[0]["name"] == "E2EM Fuel 2", "rename it")
+    ok(act(ac, "moneyCategory.rename", {"id": "mc-sales", "name": "E2EM Sales"}).status == 400, "renaming a system category -> 400")
+    ok(act(ac, "moneyCategory.delete", {"id": "mc-refunds"}).status == 400, "deleting a system category -> 400")
+    act(ac, "budget.set", {"id": cat, "amount": 900})
+    r = act(ac, "moneyCategory.delete", {"id": cat})
+    ok(r.status == 200 and not d1(f"SELECT id FROM money_categories WHERE id = '{cat}'") and not d1(f"SELECT id FROM budgets WHERE id = '{cat}'"), "delete it (its budget goes too)")
+    used = act(ac, "moneyCategory.add", {"kind": "income", "name": "E2EM Commission"}).json.get("id")
+    txn({"id": str(uuid.uuid4()), "kind": "income", "amount": 10, "at": now, "accountId": bank, "categoryId": used, "note": "E2EM commission"})
+    ok(act(ac, "moneyCategory.delete", {"id": used}).status == 409, "deleting a category in use -> 409")
+
+    # ---------- budgets ----------
+    r = act(ac, "budget.set", {"id": "mc-transport", "amount": 5000})
+    ok(r.status == 200 and d1("SELECT amount FROM budgets WHERE id = 'mc-transport'")[0]["amount"] == 5000, "budget.set for an expense category")
+    act(ac, "budget.set", {"id": "mc-transport", "amount": 6000})
+    ok(d1("SELECT amount FROM budgets WHERE id = 'mc-transport'")[0]["amount"] == 6000, "setting it again changes the amount")
+    ok(act(ac, "budget.set", {"id": "mc-sales", "amount": 5}).status == 400, "a budget on an income category -> 400")
+    ok(act(ac, "budget.delete", {"id": "mc-transport"}).status == 200 and not d1("SELECT id FROM budgets WHERE id = 'mc-transport'"), "budget.delete removes it")
+
+    # ---------- recurring + cron ----------
+    anon = request_context(p)
+    later = now + 30 * DAY
+    rid = str(uuid.uuid4())
+    r = act(ac, "recurring.save", {"id": rid, "kind": "expense", "amount": 700, "accountId": bank, "categoryId": "mc-rent", "note": "E2EM monthly rent",
+                                   "repeat": "monthly", "nextAt": later, "anchorDay": ist_day(later).day})
+    ok(r.status == 200 and r.json.get("posted") == 0, f"a monthly repeat starting next month posts nothing yet ({r.json})")
+    due = now - 3_600_000
+    anchor = ist_day(due).day
+    d1(f"UPDATE recurring SET next_at = {due}, anchor_day = {anchor} WHERE id = '{rid}'")
+    path = run_cron(anon)
+    run_cron(anon)
+    ok(path is not None, f"local cron endpoint answers ({path})")
+    t = d1(f"SELECT occurrence, amount, at, source FROM txns WHERE recurring_id = '{rid}'")
+    ok(len(t) == 1 and t[0]["occurrence"] == f"{rid}:{day_key(due)}" and t[0]["amount"] == 700 and t[0]["at"] == due and t[0]["source"] == "recurring",
+       f"made due and the cron run twice -> exactly one txn for that occurrence ({t})")
+    nxt = d1(f"SELECT next_at, active FROM recurring WHERE id = '{rid}'")[0]
+    ok(nxt["next_at"] == ist_advance(due, "monthly", anchor) and nxt["active"] == 1, f"next_at moved on by one month in India time ({nxt['next_at']} want {ist_advance(due, 'monthly', anchor)})")
+    ok(act(ac, "money.runDue", {}).json.get("posted") == 0, "money.runDue after the cron posts nothing more")
+
+    wid = str(uuid.uuid4())
+    start = now - 14 * DAY - 3_600_000
+    r = act(ac, "recurring.save", {"id": wid, "kind": "transfer", "amount": 100, "accountId": cash, "toAccountId": bank, "note": "E2EM weekly",
+                                   "repeat": "weekly", "nextAt": start, "anchorDay": ist_day(start).day})
+    t = d1(f"SELECT at FROM txns WHERE recurring_id = '{wid}' ORDER BY at")
+    ok(r.status == 200 and r.json.get("posted") == 3 and [x["at"] for x in t] == [start, start + 7 * DAY, start + 14 * DAY], f"a weekly repeat starting 2 weeks ago posts its 3 due dates at once ({r.json})")
+    ok(d1(f"SELECT next_at FROM recurring WHERE id = '{wid}'")[0]["next_at"] == start + 21 * DAY, "... and its next date is next week")
+    ok(act(ac, "recurring.save", {"id": wid, "kind": "transfer", "amount": 100, "accountId": cash, "toAccountId": bank, "repeat": "weekly", "nextAt": start, "anchorDay": 1}).json.get("posted") == 0
+       and len(d1(f"SELECT id FROM txns WHERE recurring_id = '{wid}'")) == 3, "the same recurring id again posts nothing more")
+    ok(act(ac, "recurring.save", {"kind": "transfer", "amount": 100, "accountId": cash, "toAccountId": cash, "repeat": "weekly", "nextAt": now, "anchorDay": 1}).status == 400, "a repeating transfer to the same account -> 400")
+    act(ac, "recurring.toggle", {"id": wid, "active": False})
+    d1(f"UPDATE recurring SET next_at = {now - 3 * DAY} WHERE id = '{wid}'")
+    run_cron(anon)
+    ok(len(d1(f"SELECT id FROM txns WHERE recurring_id = '{wid}'")) == 3, "a paused repeat is not posted by the cron")
+    r = act(ac, "recurring.toggle", {"id": wid, "active": True})
+    ok(r.status == 200 and r.json.get("posted") == 1 and len(d1(f"SELECT id FROM txns WHERE recurring_id = '{wid}'")) == 4, f"resuming it catches up the missed date ({r.json})")
+    rec_txn = d1(f"SELECT id FROM txns WHERE recurring_id = '{rid}'")[0]["id"]
+    ok(txn({"id": rec_txn, "kind": "expense", "amount": 750, "at": due, "accountId": bank, "categoryId": "mc-rent", "note": "E2EM monthly rent"}).status == 200, "an entry posted by a repeat can still be edited (as before)")
+    ok(act(ac, "recurring.delete", {"id": rid}).status == 200 and d1(f"SELECT COUNT(*) AS n FROM txns WHERE recurring_id = '{rid}'")[0]["n"] == 1, "deleting a repeat keeps the entries it posted")
+
+    # ---------- final balances ----------
+    pb = panel_balances(ac)
+    for acc in (cash, bank):
+        ok(pb.get(acc) == db_balance(acc), f"panel balance = opening + income - expense +/- transfers for {acc} ({pb.get(acc)})")
+    ok(sale({"id": str(uuid.uuid4()), "lines": [{"productId": "e2em-p3", "qty": 1, "rate": None}], "status": "unpaid"}, who=sa).status == 200, "Super Admin can record a sale too")
+    audit = {x["action"] for x in d1("SELECT DISTINCT action FROM audit_log")}
+    want = {"sale.create", "sale.markPaid", "return.create", "txn.save", "txn.delete", "account.save", "budget.set", "recurring.save"}
+    ok(want <= audit, f"sales, returns and money changes write audit rows ({sorted(want - audit)})")
+
+    money_ui(p, cust, mode, cash)
+
+
+def money_ui(p, cust, mode, cash):
+    """Sales, mark paid, return, repeat order and every Money Manager tab in the browser (accounts login)."""
+    import os
+
+    tmp = os.environ.get("TEMP", ".")
+    br = browser(p)
+    bc = context(br, viewport={"width": 1440, "height": 900})
+    bc.add_init_script("for (const r of ['super','staff','accounts']) localStorage.setItem('vk.guide.seen.' + r, '1')")
+    pg = bc.new_page()
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.on("console", lambda m: m.type == "error" and "401" not in m.text and errors.append(m.text))
+    d1("DELETE FROM auth_failures")
+    pg.goto(BASE + "/vk-admin", wait_until="load")
+    pg.wait_for_selector("#admin-id", timeout=20000)
+    pg.fill("#admin-id", M_ACC)
+    pg.fill("#admin-pw", PW)
+    pg.click("button[type=submit]")
+    pg.wait_for_url("**/vk-admin/home", timeout=20000)
+
+    def wait_rows(sql, n, tries=30):
+        rows = []
+        for _ in range(tries):
+            rows = d1(sql)
+            if len(rows) >= n:
+                break
+            time.sleep(0.5)
+        return rows
+
+    def step(name, fn):
+        try:
+            fn()
+            return True
+        except Exception as e:  # noqa: BLE001
+            ok(False, f"{name} ({str(e).splitlines()[0][:160]})")
+            return False
+
+    sales_sql = f"SELECT id, no, payment_status, items FROM sales WHERE customer_id = '{cust}' ORDER BY no"
+    n0 = len(d1(sales_sql))
+
+    # Record a Paid sale from the product list.
+    def record():
+        pg.goto(BASE + "/vk-admin/sales", wait_until="load")
+        pg.get_by_role("button", name="Record sale").first.click()
+        dlg = pg.locator("dialog[open]")
+        dlg.get_by_role("button", name="Add E2EM Browser Watch").click()
+        dlg.get_by_placeholder("Find customer by name or mobile").fill("E2EM Buyer")
+        dlg.locator("button", has_text="E2EM Buyer").first.click()
+        dlg.get_by_label("Paid by").select_option(value=mode)
+        dlg.get_by_role("button", name="Save sale").click()
+        pg.get_by_text(re.compile(r"Sale #\d+ saved")).first.wait_for(timeout=15000)
+
+    if step("Record sale in the browser", record):
+        rows = wait_rows(sales_sql, n0 + 1)
+        ui_sale = rows[-1] if len(rows) > n0 else None
+        t = d1(f"SELECT amount, account_id FROM txns WHERE sale_id = '{ui_sale['id']}'") if ui_sale else []
+        ok(ui_sale and ui_sale["payment_status"] == "paid" and len(t) == 1 and t[0]["amount"] == 800 and t[0]["account_id"] == cash,
+           f"the Record sale form saves a Paid sale and its income in D1 ({ui_sale and ui_sale['no']} {t})")
+        pg.screenshot(path=f"{tmp}/vk-sales.png")
+
+        # Return one watch from that sale.
+        def ret():
+            pg.goto(BASE + "/vk-admin/sales", wait_until="load")
+            pg.locator("button", has_text=f"#{ui_sale['no']}").first.click()
+            dlg = pg.locator("dialog[open]")
+            dlg.get_by_role("button", name="Record return").click()
+            dlg = pg.locator("dialog[open]")
+            dlg.get_by_text("What came back?").wait_for(timeout=10000)
+            dlg.locator("input[inputmode=numeric]").first.fill("1")
+            dlg.get_by_role("button", name="Save return").click()
+            pg.get_by_text("refund recorded").first.wait_for(timeout=15000)
+
+        if ui_sale and step("Record return in the browser", ret):
+            r = wait_rows(f"SELECT id FROM returns WHERE sale_id = '{ui_sale['id']}'", 1)
+            t = d1(f"SELECT amount FROM txns WHERE source = 'refund' AND return_id = '{r[0]['id']}'") if r else []
+            ok(len(r) == 1 and len(t) == 1 and t[0]["amount"] == 800, f"the return form saves the return and one refund ({t})")
+
+    # Mark an unpaid sale as paid.
+    unpaid = str(uuid.uuid4())
+    r = api(pg.context.request, "POST", "/api/admin/action", {"type": "sale.create", "input": {"id": unpaid, "customerId": cust, "customerType": "reseller", "lines": [{"productId": "e2em-p3", "qty": 2, "rate": None}], "status": "unpaid"}})
+    uno = (r.json or {}).get("no")
+
+    def mark():
+        pg.goto(BASE + "/vk-admin/sales", wait_until="load")
+        pg.locator("button", has_text=f"#{uno}").first.click()
+        dlg = pg.locator("dialog[open]")
+        dlg.get_by_label("Paid by").select_option(value=mode)
+        dlg.get_by_role("button", name="Mark as paid").click()
+        pg.get_by_role("button", name="Yes, mark as paid").click()
+        pg.get_by_text(f"Sale #{uno} marked as paid").first.wait_for(timeout=15000)
+
+    if uno and step("Mark as paid in the browser", mark):
+        t = wait_rows(f"SELECT amount FROM txns WHERE sale_id = '{unpaid}'", 1)
+        ok(len(t) == 1 and t[0]["amount"] == 1600, f"Mark as paid posts one income of the net amount ({t})")
+
+    # Repeat order from the customer's history.
+    def repeat():
+        pg.goto(f"{BASE}/vk-admin/customers?c={cust}", wait_until="load")
+        pg.get_by_role("button", name="Repeat order").first.click()
+        dlg = pg.locator("dialog[open]").last
+        dlg.get_by_role("button", name="Save sale").click()
+        pg.get_by_text(re.compile(r"Sale #\d+ saved")).first.wait_for(timeout=15000)
+
+    n1 = len(d1(sales_sql))
+    if step("Repeat order in the browser", repeat):
+        rows = wait_rows(sales_sql, n1 + 1)
+        ok(len(rows) == n1 + 1, f"Repeat order on the Customers page records a new sale for the same customer ({len(rows)} sales)")
+        pg.screenshot(path=f"{tmp}/vk-customers-repeat.png")
+
+    # Money Manager: add an entry, then every tab.
+    def add_entry():
+        pg.goto(BASE + "/vk-admin/money", wait_until="load")
+        pg.get_by_role("button", name="Add entry").first.click()
+        dlg = pg.locator("dialog[open]")
+        dlg.locator("input[inputmode=numeric]").first.fill("321")
+        dlg.locator("button[role=radio]", has_text="Transport").click()
+        dlg.locator("textarea").fill("E2EM UI expense")
+        dlg.get_by_role("button", name="Save", exact=True).click()
+        pg.get_by_text("E2EM UI expense").first.wait_for(timeout=15000)
+
+    if step("Add entry in Money Manager", add_entry):
+        t = wait_rows("SELECT amount, kind, source FROM txns WHERE note = 'E2EM UI expense'", 1)
+        ok(len(t) == 1 and t[0]["amount"] == 321 and t[0]["kind"] == "expense" and t[0]["source"] == "manual", f"Add entry saves a manual expense in D1 ({t})")
+
+    bal = db_balance(cash)
+    tabs = {"Stats": "By category", "Accounts": fmt_inr(bal), "Budget": "Total monthly budget", "Repeat": "E2EM weekly"}
+    for tab, text in tabs.items():
+        def open_tab(tab=tab, text=text):
+            pg.get_by_role("button", name=tab).first.click()
+            pg.get_by_text(text).first.wait_for(timeout=10000)
+
+        if step(f"Money Manager {tab} tab", open_tab):
+            ok(True, f"Money Manager {tab} tab shows '{text}'")
+            pg.screenshot(path=f"{tmp}/vk-money-{tab.lower()}.png")
+
+    def pause():
+        pg.get_by_role("button", name="Repeat").first.click()
+        pg.locator("li", has_text="E2EM weekly").get_by_role("button", name="Pause").click()
+        pg.locator("li", has_text="E2EM weekly").get_by_role("button", name="Resume").wait_for(timeout=10000)
+
+    if step("Pause a repeat", pause):
+        ok(d1("SELECT active FROM recurring WHERE note = 'E2EM weekly'")[0]["active"] == 0, "Pause on the Repeat tab turns the repeat off in D1")
+
+    def budget():
+        pg.get_by_role("button", name="Budget").first.click()
+        pg.locator("button", has_text="Transport").first.click()
+        dlg = pg.locator("dialog[open]")
+        dlg.locator("input[inputmode=numeric]").fill("4500")
+        dlg.get_by_role("button", name="Save", exact=True).click()
+        pg.get_by_text("Budget saved").first.wait_for(timeout=10000)
+
+    if step("Set a budget", budget):
+        ok((d1("SELECT amount FROM budgets WHERE id = 'mc-transport'") or [{}])[0].get("amount") == 4500, "a budget set on the Budget tab is in D1")
+        act(pg.context.request, "budget.delete", {"id": "mc-transport"})
+
+    errors = [e for e in errors if "409" not in e]
+    ok(not errors, f"no page or console errors on Sales, Customers and Money Manager {errors[:3]}")
+    br.close()
+
 with sync_playwright() as pw:
     if PART == "people":
         people(pw)
     elif PART == "products":
         products(pw)
+    elif PART == "money":
+        money(pw)
     else:
         ok(False, f"unknown part {PART}")
 

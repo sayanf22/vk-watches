@@ -1,6 +1,7 @@
 /**
  * Cron (every 15 minutes, UTC). Keep each run small: 10 ms CPU on the free plan.
  */
+import { runDue } from "./actions/money";
 import type { Env, Scheduled } from "./cf";
 import { Tx, VER } from "./tx";
 
@@ -19,12 +20,6 @@ async function expireSessions(env: Env, now: number): Promise<void> {
     now,
   );
   await tx.run();
-}
-
-/** Posts due repeating money entries. Filled in by stage 5 (FEAT-005). */
-export async function runDueRecurring(env: Env, now: number): Promise<void> {
-  void env;
-  void now;
 }
 
 /**
@@ -49,6 +44,7 @@ export async function cleanupMedia(env: Env, now: number): Promise<void> {
 export async function handleScheduled(c: Scheduled, env: Env): Promise<void> {
   const now = Date.now();
   await expireSessions(env, now);
-  await runDueRecurring(env, now);
+  // Due repeating money entries (max 20 per run, one batch).
+  await runDue(env, now);
   await cleanupMedia(env, c.scheduledTime || now);
 }

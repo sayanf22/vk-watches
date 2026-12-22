@@ -339,15 +339,6 @@ export function useDB(): DB | null {
   return useSyncExternalStore(subscribe, () => db, () => null);
 }
 
-/** Temporary: pages not yet moved to act() (sales, products, stock, money) call this. Removed in stage 5. */
-export function writeDB(fn: (d: DB) => void | false): void {
-  void fn;
-  throw new Error("moved to the API");
-}
-
-/** Temporary: still imported by ProductsPage until stage 4. */
-export class StorageFullError extends Error {}
-
 /* ---------- public settings (customer site) ---------- */
 
 let pub: SiteSettings | null = null;

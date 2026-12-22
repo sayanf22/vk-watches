@@ -11,7 +11,9 @@ import { ApiError, clientIp, json, readJson } from "../http";
 import { getAdmin } from "../session";
 import { customerActions } from "./customers";
 import { listActions } from "./lists";
+import { moneyActions } from "./money";
 import { productActions } from "./products";
+import { saleActions } from "./sales";
 import { sessionActions } from "./sessions";
 import { settingsActions } from "./settings";
 import { stockActions } from "./stock";
@@ -26,6 +28,8 @@ const ACTIONS: Record<string, Action> = {
   ...customerActions,
   ...productActions,
   ...stockActions,
+  ...saleActions,
+  ...moneyActions,
 };
 
 async function action(req: Request, env: Env): Promise<Response> {

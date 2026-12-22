@@ -1,11 +1,12 @@
 /**
- * Money Manager logic (pure functions over the demo database).
+ * Money Manager logic: pure functions over the synced data, plus the recurring date
+ * maths the Worker uses too (src/server/actions/money.ts).
  *
- * Rules that keep the books correct:
+ * Rules that keep the books correct (enforced on the server, see sales.ts / money.ts there):
  *  - An account balance is never stored. It is always opening balance + every
  *    transaction that touches the account, so it can't drift.
- *  - A paid sale posts exactly one income row (found by saleId). A refund posts
- *    exactly one expense row (found by returnId). Posting twice does nothing.
+ *  - A paid sale posts exactly one income row (unique index on saleId). A refund posts
+ *    exactly one expense row (unique index on returnId).
  *  - A sale that is Not Paid posts nothing. When it is marked paid, it posts the
  *    amount still due (sale total minus anything already returned).
  *  - Rows posted by Sales / Returns are locked in Money Manager. They are changed
@@ -14,42 +15,14 @@
  *
  * Type-only imports from ./model keep this file free of React and of a runtime import cycle.
  */
-import type { Account, DB, GoodsReturn, MoneyCategory, Recurring, Repeat, Sale, Txn } from "./model";
+import type { DB, Recurring, Repeat, Sale, Txn } from "./model";
 
 const DAY = 86_400_000;
-const uid = () => crypto.randomUUID().slice(0, 13);
+/** India time is UTC+05:30 all year (no daylight saving). */
+const IST = 19_800_000;
 
+/** System money categories posted by Sales and Returns. */
 export const MC = { sales: "mc-sales", refund: "mc-refunds", otherIn: "mc-other-income" } as const;
-
-/** Which account each payment mode pays into (seed and upgrade). */
-export const PM_ACCOUNT: Record<string, string | null> = {
-  "pm-cash": "acc-cash",
-  "pm-upi": "acc-upi",
-  "pm-bank": "acc-bank",
-  "pm-card": "acc-bank",
-  "pm-credit": null,
-};
-
-export const defaultAccounts = (now: number): Account[] => [
-  { id: "acc-cash", name: "Cash in hand", group: "cash", openingBalance: 40000, active: true, createdAt: now },
-  { id: "acc-bank", name: "Bank account", group: "bank", openingBalance: 500000, active: true, createdAt: now },
-  { id: "acc-upi", name: "UPI wallet", group: "wallet", openingBalance: 30000, active: true, createdAt: now },
-];
-
-export const defaultMoneyCategories = (): MoneyCategory[] => [
-  { id: MC.sales, kind: "income", name: "Sales", system: true },
-  { id: MC.otherIn, kind: "income", name: "Other income" },
-  { id: "mc-stock", kind: "expense", name: "Stock purchase" },
-  { id: "mc-rent", kind: "expense", name: "Rent" },
-  { id: "mc-salary", kind: "expense", name: "Salary" },
-  { id: "mc-utilities", kind: "expense", name: "Electricity & water" },
-  { id: "mc-transport", kind: "expense", name: "Transport" },
-  { id: "mc-packaging", kind: "expense", name: "Packaging" },
-  { id: "mc-marketing", kind: "expense", name: "Marketing" },
-  { id: "mc-repairs", kind: "expense", name: "Repairs" },
-  { id: MC.refund, kind: "expense", name: "Sales refunds", system: true },
-  { id: "mc-other", kind: "expense", name: "Other" },
-];
 
 export const ACCOUNT_GROUP_LABEL = { cash: "Cash", bank: "Bank", wallet: "Wallet / UPI", card: "Card" } as const;
 
@@ -61,37 +34,6 @@ export const saleNet = (d: DB, s: Sale) => Math.max(0, saleTotal(s) - returnedVa
 
 export const accountOfMode = (d: DB, modeId: string | null | undefined): string | null =>
   (modeId && d.paymentModes.find((m) => m.id === modeId)?.accountId) || null;
-
-/* ---------- posting from Sales / Returns ---------- */
-
-/** One income row per paid sale. Returns false if nothing was posted. */
-export function postSalePayment(d: DB, sale: Sale, at: number, by: string): boolean {
-  if (sale.paymentStatus !== "paid") return false;
-  if (d.txns.some((t) => t.source === "sale" && t.saleId === sale.id)) return false;
-  const accountId = accountOfMode(d, sale.paymentModeId);
-  if (!accountId) return false;
-  const amount = saleNet(d, sale);
-  if (amount <= 0) return false;
-  d.txns.push({
-    id: uid(), at, kind: "income", amount, accountId, categoryId: MC.sales,
-    note: `Sale #${sale.no} · ${sale.customerName}`, source: "sale", saleId: sale.id, by,
-  });
-  return true;
-}
-
-/** One refund (expense) row per return of a PAID sale. Unpaid sales move no money. */
-export function postRefund(d: DB, ret: GoodsReturn, sale: Sale): boolean {
-  if (sale.paymentStatus !== "paid") return false;
-  if (d.txns.some((t) => t.source === "refund" && t.returnId === ret.id)) return false;
-  const accountId = accountOfMode(d, ret.refundModeId) ?? accountOfMode(d, sale.paymentModeId);
-  const amount = sum(ret.items);
-  if (!accountId || amount <= 0) return false;
-  d.txns.push({
-    id: uid(), at: ret.at, kind: "expense", amount, accountId, categoryId: MC.refund,
-    note: `Return #R${ret.no} · sale #${sale.no} · ${sale.customerName}`, source: "refund", returnId: ret.id, saleId: sale.id, by: ret.by,
-  });
-  return true;
-}
 
 /* ---------- balances ---------- */
 
@@ -206,73 +148,43 @@ export function budgetRows(d: DB, anchor: number) {
   return { total: { budget: d.budgets.total ?? 0, spent: totalSpent }, rows };
 }
 
-/* ---------- recurring ---------- */
+/* ---------- recurring (India time, same result in the browser and the Worker) ---------- */
 
-const daysIn = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
+/** Days in month m (0-11, may overflow into the next year) of year y. */
+const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
 
+/** Next due time after `at`. Months and years keep the India-time clock time and the anchor day (31st -> 30th/28th, then back). */
 export function advance(at: number, repeat: Repeat, anchorDay: number): number {
-  const x = new Date(at);
   if (repeat === "weekly") return at + 7 * DAY;
-  if (repeat === "monthly") {
-    const y = x.getFullYear();
-    const m = x.getMonth() + 1;
-    return new Date(y, m, Math.min(anchorDay, daysIn(y, m)), x.getHours(), x.getMinutes()).getTime();
-  }
-  const y = x.getFullYear() + 1;
-  return new Date(y, x.getMonth(), Math.min(anchorDay, daysIn(y, x.getMonth())), x.getHours(), x.getMinutes()).getTime();
+  const x = new Date(at + IST);
+  const y = repeat === "monthly" ? x.getUTCFullYear() : x.getUTCFullYear() + 1;
+  const m = repeat === "monthly" ? x.getUTCMonth() + 1 : x.getUTCMonth();
+  return Date.UTC(y, m, Math.min(anchorDay, daysIn(y, m)), x.getUTCHours(), x.getUTCMinutes()) - IST;
 }
 
-const dayKey = (t: number) => {
-  const x = new Date(t);
-  return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`;
+/** India-time calendar day of t, e.g. "2026-12-1". Part of the occurrence key. */
+export const dayKey = (t: number) => {
+  const x = new Date(t + IST);
+  return `${x.getUTCFullYear()}-${x.getUTCMonth() + 1}-${x.getUTCDate()}`;
 };
 
-/** Post every recurring row that is due (at most once per due date). Returns how many were posted. */
-export function runRecurring(d: DB, now: number): number {
-  let made = 0;
-  for (const r of d.recurring) {
-    let guard = 0;
-    while (r.active && r.nextAt <= now && (!r.endAt || r.nextAt <= r.endAt) && guard++ < 60) {
-      const occurrence = `${r.id}:${dayKey(r.nextAt)}`;
-      if (!d.txns.some((t) => t.occurrence === occurrence)) {
-        d.txns.push({
-          id: uid(), at: r.nextAt, kind: r.kind, amount: r.amount, accountId: r.accountId, toAccountId: r.toAccountId,
-          categoryId: r.kind === "transfer" ? undefined : r.categoryId, note: r.note, source: "recurring", recurringId: r.id, occurrence, by: r.by,
-        });
-        made++;
-      }
-      r.nextAt = advance(r.nextAt, r.repeat, r.anchorDay);
-    }
-    if (r.endAt && r.nextAt > r.endAt) r.active = false;
+/**
+ * Occurrences of a repeating entry that are due by `now` (at most `guard` per call),
+ * and where the entry stands afterwards. The key `${id}:${dayKey}` is unique in txns,
+ * so posting the same occurrence twice is impossible.
+ */
+export function dueDates(
+  r: Pick<Recurring, "id" | "repeat" | "nextAt" | "anchorDay" | "endAt" | "active">,
+  now: number,
+  guard = 60,
+): { posts: { at: number; occurrence: string }[]; nextAt: number; active: boolean } {
+  const posts: { at: number; occurrence: string }[] = [];
+  let nextAt = r.nextAt;
+  let active = r.active;
+  while (active && nextAt <= now && (!r.endAt || nextAt <= r.endAt) && posts.length < guard) {
+    posts.push({ at: nextAt, occurrence: `${r.id}:${dayKey(nextAt)}` });
+    nextAt = advance(nextAt, r.repeat, r.anchorDay);
   }
-  return made;
-}
-
-/* ---------- demo data ---------- */
-
-/** Sample expenses, a transfer, budgets and two repeats so the graphs have something to show. */
-export function seedMoney(d: DB, now: number): void {
-  const at = (monthsAgo: number, day: number) => new Date(new Date(now).getFullYear(), new Date(now).getMonth() - monthsAgo, day, 11).getTime();
-  const add = (t: Omit<Txn, "id" | "by" | "source">) => d.txns.push({ id: uid(), by: "Priya (Accounts)", source: "manual", ...t });
-  for (let k = 3; k >= 1; k--) {
-    add({ at: at(k, 1), kind: "expense", amount: 25000, accountId: "acc-bank", categoryId: "mc-rent", note: "Shop rent" });
-    add({ at: at(k, 2), kind: "expense", amount: 40000, accountId: "acc-bank", categoryId: "mc-salary", note: "Staff salary" });
-    add({ at: at(k, 8), kind: "expense", amount: 3200 + k * 310, accountId: "acc-cash", categoryId: "mc-utilities", note: "Electricity and water" });
-    add({ at: at(k, 12), kind: "expense", amount: 2400 + k * 220, accountId: "acc-cash", categoryId: "mc-transport", note: "Courier" });
-    add({ at: at(k, 15), kind: "expense", amount: 6000, accountId: "acc-upi", categoryId: "mc-marketing", note: "Instagram ads" });
-    add({ at: at(k, 18), kind: "expense", amount: 30000 + k * 4000, accountId: "acc-bank", categoryId: "mc-stock", note: "Stock from supplier" });
-    add({ at: at(k, 20), kind: "transfer", amount: 15000, accountId: "acc-bank", toAccountId: "acc-cash", note: "Cash for the shop" });
-  }
-  const m0 = new Date(now);
-  const thisMonth = new Date(m0.getFullYear(), m0.getMonth(), 1, 11).getTime();
-  if (thisMonth <= now) {
-    add({ at: thisMonth, kind: "expense", amount: 25000, accountId: "acc-bank", categoryId: "mc-rent", note: "Shop rent" });
-    add({ at: thisMonth + DAY, kind: "expense", amount: 40000, accountId: "acc-bank", categoryId: "mc-salary", note: "Staff salary" });
-  }
-  d.budgets = { total: 100000, "mc-rent": 25000, "mc-transport": 5000, "mc-marketing": 8000, "mc-utilities": 4000 };
-  const nextMonth = new Date(m0.getFullYear(), m0.getMonth() + 1, 1, 11).getTime();
-  const rec = (r: Omit<Recurring, "id" | "by" | "anchorDay" | "active">) =>
-    d.recurring.push({ id: uid(), by: "Priya (Accounts)", anchorDay: new Date(r.nextAt).getDate(), active: true, ...r });
-  rec({ kind: "expense", amount: 25000, accountId: "acc-bank", categoryId: "mc-rent", note: "Shop rent", repeat: "monthly", nextAt: nextMonth });
-  rec({ kind: "expense", amount: 40000, accountId: "acc-bank", categoryId: "mc-salary", note: "Staff salary", repeat: "monthly", nextAt: nextMonth + DAY });
+  if (r.endAt && nextAt > r.endAt) active = false;
+  return { posts, nextAt, active };
 }

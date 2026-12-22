@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight, CalendarDays, List, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
-import { fmtDate, useDB, writeDB, type DB, type Recurring, type Txn, type TxnKind } from "@/lib/admin/db";
+import { act, useAction } from "@/lib/admin/api";
+import { useAdminSession } from "@/lib/admin/auth";
+import { fmtDate, useDB, type DB, type Recurring, type Txn, type TxnKind } from "@/lib/admin/db";
 import {
   ACCOUNT_GROUP_LABEL,
   accountBalance,
@@ -36,6 +38,11 @@ export function MoneyPage() {
     if (yes) history.replaceState(history.state, "", window.location.pathname);
     return yes ? { txn: null, preset: { kind: "expense" } } : null;
   });
+  const role = useAdminSession()?.role;
+  // Post repeating entries that fell due since the last cron run (the cron does it every 15 minutes too).
+  useEffect(() => {
+    if (role === "super" || role === "accounts") act("money.runDue", {}).catch(() => {});
+  }, [role]);
   if (!db) return null;
 
   return (
@@ -481,10 +488,11 @@ const REPEAT_LABEL = { weekly: "Every week", monthly: "Every month", yearly: "Ev
 
 function RepeatList({ db, onAdd }: { db: DB; onAdd: () => void }) {
   const [del, setDel] = useState<Recurring | null>(null);
+  const [run, busy] = useAction();
   return (
     <div className="flex flex-col gap-3 sm:gap-4">
       <p className="rounded-2xl bg-paper px-4 py-3 text-sm font-semibold text-slate">
-        Repeating entries are posted on their due date while the panel is open, and caught up the next time it is opened. Each date is posted only once.
+        Repeating entries are posted by themselves on their due date (checked every 15 minutes, and when you open Money Manager). Each date is posted only once.
       </p>
       <Card className="overflow-hidden">
         <CardHeader title="Repeating entries" action={<Button size="sm" onClick={onAdd}><Plus className="size-4" aria-hidden /> Add</Button>} />
@@ -508,12 +516,8 @@ function RepeatList({ db, onAdd }: { db: DB; onAdd: () => void }) {
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() =>
-                    writeDB((d) => {
-                      const x = d.recurring.find((y) => y.id === r.id)!;
-                      x.active = !x.active;
-                    })
-                  }
+                  disabled={busy}
+                  onClick={() => void run("recurring.toggle", { id: r.id, active: !r.active })}
                 >
                   {r.active ? "Pause" : "Resume"}
                 </Button>
@@ -531,10 +535,8 @@ function RepeatList({ db, onAdd }: { db: DB; onAdd: () => void }) {
         confirmLabel="Yes, stop it"
         tone="danger"
         onClose={() => setDel(null)}
-        onConfirm={() => {
-          writeDB((d) => {
-            d.recurring = d.recurring.filter((x) => x.id !== del!.id);
-          });
+        onConfirm={async () => {
+          if (!(await run("recurring.delete", { id: del!.id }))) return false;
           toast("Repeating entry removed. Entries already posted stay.");
         }}
       >
