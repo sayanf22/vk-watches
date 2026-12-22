@@ -5,6 +5,7 @@ Needs a FRESH local database (the first Super Admin sign-in uses SUPER_ADMIN_INI
     powershell -File scripts/wrangler-local.ps1 dev --port 8787 --local-protocol https   (background)
     python e2e/api_security.py https://localhost:8787
 """
+import ipaddress
 import time
 
 from lib import BASE, api, browser, context, d1, dev_var, finish, ok, request_context, sync_playwright
@@ -17,6 +18,19 @@ WRONG = "Wrong login ID or password."
 
 def cookie(res, name):
     return next((c for c in res.set_cookies if c.startswith(name + "=")), "")
+
+
+def limit_key(ip):
+    """Same rule as src/server/ipkey.ts: IPv4 as is, IPv6 as its /64, IPv4-mapped as IPv4."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if a.version == 4:
+        return str(a)
+    if a.ipv4_mapped:
+        return str(a.ipv4_mapped)
+    return ":".join(format(int(h, 16), "x") for h in a.exploded.split(":")[:4]) + "::/64"
 
 
 def run_cron(ctx):
@@ -127,7 +141,8 @@ with sync_playwright() as p:
 
     # The login lock is per login and IP: wrong tries from elsewhere don't lock the Super Admin out here.
     keys = [x["key"] for x in d1(f"SELECT key FROM auth_failures WHERE key LIKE 'login:{SUPER}%'")]
-    ok(keys and all(k.startswith(f"login:{SUPER}|") for k in keys), f"the login lock key holds the IP ({keys})")
+    seen_ip = d1(f"SELECT ip FROM audit_log WHERE action = 'login.fail' AND target = '{SUPER}' ORDER BY rowid DESC LIMIT 1")[0]["ip"]
+    ok(keys == [f"login:{SUPER}|{limit_key(seen_ip)}"], f"the login lock key holds the IP, IPv6 as its /64 ({keys}, audit ip {seen_ip})")
     d1(f"DELETE FROM auth_failures WHERE key LIKE 'login:{SUPER}%'; "
        f"INSERT INTO auth_failures (key, count, first_at, locked_until) VALUES ('login:{SUPER}|203.0.113.9', 0, 0, 99999999999999)")
     r = api(request_context(p), "POST", "/api/auth/login", {"login": SUPER, "password": NEW_PW})

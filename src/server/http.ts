@@ -1,4 +1,5 @@
 /** Small HTTP helpers: JSON responses, errors, cookies, same-origin check, body reading, security headers. */
+import { limitKey } from "./ipkey";
 
 /** Thrown anywhere in a route; turned into a JSON error response by the router. */
 export class ApiError extends Error {
@@ -76,6 +77,11 @@ export async function readJson(req: Request, maxBytes = 65_536): Promise<Record<
 
 export function clientIp(req: Request): string {
   return req.headers.get("cf-connecting-ip") ?? "unknown";
+}
+
+/** Lockout and rate-limit key for the client: the IPv4 address, or the IPv6 /64. Audit rows keep clientIp(). */
+export function clientKey(req: Request): string {
+  return limitKey(clientIp(req));
 }
 
 /* ---------- security headers ---------- */

@@ -1,9 +1,9 @@
 /**
  * Customer access: POST /api/access/check, POST /api/access/enter, GET /api/access/session,
- * POST /api/access/logout. Codes never leave the server; wrong codes lock the IP for a while.
+ * POST /api/access/logout. Codes never leave the server; wrong codes lock the IP (IPv6: its /64) for a while.
  */
 import type { Env } from "../cf";
-import { ApiError, clearCookie, clientIp, CUSTOMER_COOKIE, json, readJson, setCookie } from "../http";
+import { ApiError, clearCookie, clientIp, clientKey, CUSTOMER_COOKIE, json, readJson, setCookie } from "../http";
 import { check, clear, COUNT_SQL, countParams, fail, LOCKS, rate } from "../limits";
 import { createSession, CUSTOMER_SESSION_MS, endedWhy, endSession, getCustomer, isLive } from "../session";
 import { Tx, VER } from "../tx";
@@ -22,17 +22,17 @@ async function codeType(env: Env, raw: unknown): Promise<string | null> {
 }
 
 /** Rate limit + lock check shared by check and enter. Returns a response when blocked. */
-async function guard(env: Env, ip: string, now: number): Promise<Response | null> {
-  if (!(await rate(env.ACCESS_LIMIT, ip))) return locked(60);
-  const wait = await check(env.DB, [`code:${ip}`, `code-hour:${ip}`, `enter:${ip}`], now);
+async function guard(env: Env, k: string, now: number): Promise<Response | null> {
+  if (!(await rate(env.ACCESS_LIMIT, k))) return locked(60);
+  const wait = await check(env.DB, [`code:${k}`, `code-hour:${k}`, `enter:${k}`], now);
   return wait ? locked(wait) : null;
 }
 
 /** Counts a wrong code. Returns seconds locked, or null. */
-async function wrongCode(env: Env, ip: string, now: number): Promise<number | null> {
+async function wrongCode(env: Env, k: string, now: number): Promise<number | null> {
   const [a, b] = await Promise.all([
-    fail(env.DB, `code:${ip}`, LOCKS.code, now),
-    fail(env.DB, `code-hour:${ip}`, LOCKS.codeHour, now),
+    fail(env.DB, `code:${k}`, LOCKS.code, now),
+    fail(env.DB, `code-hour:${k}`, LOCKS.codeHour, now),
   ]);
   const wait = Math.max(a ?? 0, b ?? 0);
   return wait || null;
@@ -40,27 +40,28 @@ async function wrongCode(env: Env, ip: string, now: number): Promise<number | nu
 
 async function checkCode(req: Request, env: Env): Promise<Response> {
   const body = await readJson(req, 2048);
-  const ip = clientIp(req);
+  const k = clientKey(req);
   const now = Date.now();
-  const blocked = await guard(env, ip, now);
+  const blocked = await guard(env, k, now);
   if (blocked) return blocked;
   if (await codeType(env, body.code)) {
-    await clear(env.DB, `code:${ip}`);
+    await clear(env.DB, `code:${k}`);
     return json({ ok: true });
   }
-  const wait = await wrongCode(env, ip, now);
+  const wait = await wrongCode(env, k, now);
   return wait ? locked(wait) : json({ ok: false, reason: "invalid" });
 }
 
 async function enter(req: Request, env: Env): Promise<Response> {
   const body = await readJson(req, 4096);
   const ip = clientIp(req);
+  const k = clientKey(req);
   const now = Date.now();
-  const blocked = await guard(env, ip, now);
+  const blocked = await guard(env, k, now);
   if (blocked) return blocked;
   const type = await codeType(env, body.code);
   if (!type) {
-    const wait = await wrongCode(env, ip, now);
+    const wait = await wrongCode(env, k, now);
     if (wait) return locked(wait);
     throw new ApiError(400, "That code isn't valid any more. Enter it again.", { reason: "code" });
   }
@@ -83,9 +84,9 @@ async function enter(req: Request, env: Env): Promise<Response> {
   );
   const s = await createSession(tx, "customer", { customerMobile: mob, customerType: type, name, expiresAt: now + CUSTOMER_SESSION_MS, ip }, now);
   const nameAt = tx.add("SELECT name, id FROM customers WHERE mobile = ?1", mob);
-  tx.add("DELETE FROM auth_failures WHERE key = ?1", `code:${ip}`);
+  tx.add("DELETE FROM auth_failures WHERE key = ?1", `code:${k}`);
   // Every entry writes several rows: 30 entries per IP in 15 minutes, then a 15-minute wait.
-  tx.add(COUNT_SQL, ...countParams(`enter:${ip}`, LOCKS.enter, now));
+  tx.add(COUNT_SQL, ...countParams(`enter:${k}`, LOCKS.enter, now));
   tx.audit({ userId: null, byLine: name }, "access.enter", s.id, { type }, ip);
   const results = await tx.run();
   const c = results[nameAt].results[0] as { name: string; id: string };

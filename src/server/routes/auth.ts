@@ -5,7 +5,7 @@
 import { audit } from "../audit";
 import type { Env } from "../cf";
 import { DUMMY_HASH, hashPassword, hmacSha256, sameBytes, verifyPassword } from "../crypto";
-import { ADMIN_COOKIE, ApiError, clearCookie, clientIp, json, readJson, setCookie } from "../http";
+import { ADMIN_COOKIE, ApiError, clearCookie, clientIp, clientKey, json, readJson, setCookie } from "../http";
 import { check, fail, LOCKS, rate } from "../limits";
 import { createSession, endSession, getAdmin, type AdminCtx, type AdminRole } from "../session";
 import { Tx, VER } from "../tx";
@@ -59,13 +59,14 @@ async function login(req: Request, env: Env): Promise<Response> {
   const loginId = str(body.login, "Login ID", 1, 100).toLowerCase();
   const password = str(body.password, "Password", 1, 200, false);
   const ip = clientIp(req);
+  const k = clientKey(req);
   const now = Date.now();
-  // Per login *and* IP: the Super Admin login is public, so a lock on the login alone
-  // would let anyone keep it locked. The per-IP lock still caps guesses from one place.
-  const kLogin = `login:${loginId}|${ip}`;
-  const kIp = `login-ip:${ip}`;
+  // Per login *and* IP (IPv6: per /64): the Super Admin login is public, so a lock on the login
+  // alone would let anyone keep it locked. The per-IP lock still caps guesses from one place.
+  const kLogin = `login:${loginId}|${k}`;
+  const kIp = `login-ip:${k}`;
 
-  if (!(await rate(env.LOGIN_LIMIT, ip))) throw tooMany(60);
+  if (!(await rate(env.LOGIN_LIMIT, k))) throw tooMany(60);
   const locked = await check(env.DB, [kLogin, kIp], now);
   if (locked) throw tooMany(locked);
 
