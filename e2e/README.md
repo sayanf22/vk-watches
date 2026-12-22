@@ -1,0 +1,115 @@
+# Local end-to-end tests
+
+These scripts test the real app (Worker API, D1 and the pages) on your own computer with
+`wrangler dev` and **local** D1 databases. Nothing here touches the Cloudflare account.
+
+## What you need
+
+- Windows PowerShell, Node and `npm install` done in `web/`.
+- Python 3.13 with Playwright: `pip install playwright pillow` (Pillow draws the test photos).
+- Google Chrome (the scripts use Playwright's `channel="chrome"`, so no browser download is needed).
+- A `web/.dev.vars` file (gitignored) with local test values, copied from `.dev.vars.example`:
+
+  ```
+  PASSWORD_PEPPER=<64 hex chars>
+  SUPER_ADMIN_INITIAL_PASSWORD=<at least 12 chars>
+  ```
+
+  The scripts read `SUPER_ADMIN_INITIAL_PASSWORD` from this file for the Super Admin's first sign-in.
+
+## Portable Node
+
+Wrangler's local dev server and local D1 need Node 22.19 or newer. `scripts/wrangler-local.ps1`
+downloads the latest Node 22 zip from nodejs.org into `%TEMP%\vk-node22` (checked against
+`SHASUMS256.txt`) and runs the project's Wrangler with it. The system Node is not changed.
+Use the wrapper for every local Wrangler command:
+
+```powershell
+powershell -File scripts/wrangler-local.ps1 <wrangler args>
+```
+
+The Next.js/OpenNext build itself works on the system Node.
+
+## Steps (from `web/`)
+
+1. Fresh local databases (deletes only `.wrangler/state/v3/d1`, then applies both migration folders):
+
+   ```powershell
+   powershell -File scripts/reset-local-db.ps1
+   ```
+
+2. Build the app (needed again after any change outside `src/server/`):
+
+   ```powershell
+   npx opennextjs-cloudflare build
+   ```
+
+3. Start the local server in its own window and wait for `Ready on https://127.0.0.1:8787`:
+
+   ```powershell
+   powershell -File scripts/wrangler-local.ps1 dev --port 8787 --local-protocol https
+   ```
+
+   HTTPS matters: the `__Host-` cookies are `Secure`, so they only work over https, as in production.
+   Wrangler rebuilds `src/server/` changes by itself; page changes need step 2 and a restart.
+
+4. Run the scripts, in this order on a fresh database:
+
+   ```powershell
+   $env:PYTHONIOENCODING = 'utf-8'
+   python e2e/api_security.py https://localhost:8787
+   python e2e/api_data.py https://localhost:8787 --part people
+   python e2e/api_data.py https://localhost:8787 --part products
+   python e2e/api_data.py https://localhost:8787 --part money
+   python e2e/ui_help.py https://localhost:8787
+   python e2e/ui_e2e.py https://localhost:8787
+   ```
+
+   Each line printed is `PASS ...` or `FAIL ...`; the last line is `ALL PASS` or the number of
+   failures, and the exit code is 1 when anything failed. `api_security.py` needs the Super Admin's
+   first sign-in, so run it first after a reset. The other scripts reset the Super Admin to the
+   first-login secret and clean up their own test rows, so they can be run again on their own.
+
+| Script | Covers |
+| --- | --- |
+| `api_security.py` | admin 404 gate, first sign-in, cookie flags, lockout, Origin check, access codes, session expiry by cron |
+| `api_data.py --part people` | sync, role limits, codes, team, sessions, customers, settings, catalogue prices, My list |
+| `api_data.py --part products` | photo upload and serving, products, stock add/remove/move/set, Sold out |
+| `api_data.py --part money` | sales, mark paid, returns, Money Manager, repeating entries with cron |
+| `ui_help.py` | help videos, "How this page works", first-run guide, customer guide |
+| `ui_e2e.py` | the whole app in the browser for every role, plus every page at 1440, 390 and 360 px |
+
+`ui_e2e.py` saves screenshots to `e2e/out/` (gitignored). `api_data.py` saves a few to `%TEMP%`.
+
+## Rate limits while testing
+
+The local server applies the real sign-in limit (20 tries per minute per IP). The scripts wait
+about a minute and retry when they hit it, so a run straight after another login-heavy script can
+pause for a while. Failed sign-ins are also counted in D1 (`auth_failures`); the scripts clear that
+table before they start.
+
+## Running the cron locally
+
+The cron (every 15 minutes in production) ends expired customer sessions, posts due repeating
+money entries and, in the 20:00-20:14 UTC run, deletes unused photos. With the local server running:
+
+```powershell
+curl.exe -k "https://localhost:8787/cdn-cgi/local/scheduled?cron=*/15+*+*+*+*"
+```
+
+(Older Wrangler versions use `/cdn-cgi/handler/scheduled` instead.)
+
+To make rows due or expired for a test, change them in the local database:
+
+```powershell
+powershell -File scripts/wrangler-local.ps1 d1 execute vk-watches-db --local --command "UPDATE recurring SET next_at = 0 WHERE note = 'Rent'"
+```
+
+## Stopping the server
+
+Close its window, or:
+
+```powershell
+Get-Process node | Where-Object { $_.Path -like '*vk-node22*' } | Stop-Process -Force
+Get-Process workerd -ErrorAction SilentlyContinue | Stop-Process -Force
+```

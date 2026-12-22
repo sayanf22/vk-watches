@@ -360,7 +360,9 @@ function subscribePublic(cb: () => void): () => void {
     fetch("/api/public/settings", { credentials: "same-origin" })
       .then((r) => (r.ok ? (r.json() as Promise<SiteSettings>) : null))
       .then((s) => {
-        if (s) setPublicSettings(s);
+        // This answer may come from the browser cache (max-age 60 s), so it must not
+        // replace fresher details that the catalogue response has set meanwhile.
+        if (s && !pub) setPublicSettings(s);
       })
       .catch(() => {})
       .finally(() => {

@@ -48,3 +48,6 @@ next-env.d.ts
 cloudflare-env.d.ts
 # agent task files
 /.agents/
+# e2e test output
+/e2e/out/
+__pycache__/
