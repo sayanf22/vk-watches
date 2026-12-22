@@ -14,6 +14,20 @@
       "service": "vk-watches"
     }
   ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vk-watches-db",
+      "database_id": "0b035e6a-354c-4a24-8b8f-37a11cf48998",
+      "migrations_dir": "migrations"
+    },
+    {
+      "binding": "MEDIA",
+      "database_name": "vk-watches-media",
+      "database_id": "9b65cfee-2642-4940-ba90-0d479b298acb",
+      "migrations_dir": "migrations-media"
+    }
+  ],
   "preview_urls": false,
   "send_metrics": false,
   "observability": { "enabled": true }
