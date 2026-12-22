@@ -113,7 +113,7 @@ export function ProductsPage() {
   );
 }
 
-const PHOTO_TARGET = 600_000;
+const PHOTO_TARGET = 250_000;
 
 /** Draws the photo at most maxSide px wide or tall and encodes it (WebP, or JPEG if the browser can't make WebP). */
 async function encode(bmp: ImageBitmap, maxSide: number, quality: number): Promise<Blob> {
@@ -135,13 +135,14 @@ async function encode(bmp: ImageBitmap, maxSide: number, quality: number): Promi
   return jpeg;
 }
 
-/** Resize a photo in the browser (max 1200 px, then smaller if it is still over 600 KB) before uploading. */
+/** Resize a photo in the browser (max 1200 px, then smaller if it is still over 250 KB) before uploading. */
 async function toWebp(file: File): Promise<Blob> {
   const bmp = await createImageBitmap(file);
   try {
     let b = await encode(bmp, 1200, 0.8);
     if (b.size > PHOTO_TARGET) b = await encode(bmp, 1200, 0.7);
     if (b.size > PHOTO_TARGET) b = await encode(bmp, 1000, 0.7);
+    if (b.size > PHOTO_TARGET) b = await encode(bmp, 900, 0.65);
     return b;
   } finally {
     bmp.close();

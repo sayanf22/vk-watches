@@ -3,10 +3,12 @@
  *
  * Incremental copy of the tables the signed-in role may read.
  *  - seq given and equal to meta seq: {same: true, seq} after reading one row.
- *  - otherwise one batch: meta counters + per table
- *      WHERE (ver > ?1 OR (ver = ?1 AND id > ?2)) ORDER BY ver, id LIMIT 500
- *    plus tombstones of readable tables. Response {seq, rows: {key: row[]}, cursors, more, counters}.
- *    The client keeps calling with the new cursors (and no seq) while more is true.
+ *  - otherwise two batches. First: meta counters + how many rows each table has after its cursor
+ *      WHERE (ver > ?1 OR (ver = ?1 AND id > ?2))
+ *    (tombstones of readable tables included). PAGE rows are shared across the tables in order.
+ *    Second: ORDER BY ver, id LIMIT <share> for each table that got a share.
+ *    Response {seq, rows: {key: row[]}, cursors, more, counters}; more is true when a table
+ *    has rows left. The client keeps calling with the new cursors (and no seq) while more is true.
  *
  * Table config (TABLES below):
  *  - key:   client key (same names as SQL_TABLE in src/lib/admin/db.ts)
@@ -24,7 +26,8 @@ import { getAdmin, type AdminRole } from "../session";
 
 const ALL: AdminRole[] = ["super", "staff", "accounts"];
 const BOOKS: AdminRole[] = ["super", "accounts"];
-const PAGE = 500;
+/** Rows per answer across all tables, so each answer stays small on the 10 ms CPU budget. */
+const PAGE = 700;
 
 interface TableDef {
   key: string;
@@ -155,36 +158,57 @@ async function sync(req: Request, env: Env): Promise<Response> {
 
   const cursors = readCursors(url.searchParams.get("c"));
   const readable = TABLES.filter((t) => t.roles.includes(admin.role));
-  const stmts = [env.DB.prepare("SELECT k, v FROM meta WHERE k IN ('seq', 'sale_no', 'return_no', 'product_no')")];
-  for (const t of readable) {
-    const [ver, id] = cursors[t.key] ?? [-1, ""];
-    const extra = t.where?.[admin.role];
-    stmts.push(
-      env.DB.prepare(
-        `SELECT ${t.cols}, rowid AS ord, ver FROM ${t.table} WHERE (ver > ?1 OR (ver = ?1 AND id > ?2))${extra ? ` AND ${extra}` : ""} ORDER BY ver, id LIMIT ${PAGE}`,
-      ).bind(ver, id),
-    );
-  }
   const tombTables = readable.map((t) => `'${t.table}'`).join(", ");
-  const [tv, tid] = cursors.tombstones ?? [-1, ""];
-  stmts.push(
-    env.DB.prepare(
-      `SELECT id, tbl, row_id AS rowId, ver FROM tombstones WHERE (ver > ?1 OR (ver = ?1 AND id > ?2)) AND tbl IN (${tombTables}) ORDER BY ver, id LIMIT ${PAGE}`,
-    ).bind(tv, tid),
-  );
+  // One source per table plus the tombstones: FROM ... WHERE (after the cursor), and the columns.
+  const sources = [
+    ...readable.map((t) => {
+      const extra = t.where?.[admin.role];
+      return {
+        key: t.key,
+        from: `${t.table} WHERE (ver > ?1 OR (ver = ?1 AND id > ?2))${extra ? ` AND ${extra}` : ""}`,
+        cols: `${t.cols}, rowid AS ord, ver`,
+      };
+    }),
+    {
+      key: "tombstones",
+      from: `tombstones WHERE (ver > ?1 OR (ver = ?1 AND id > ?2)) AND tbl IN (${tombTables})`,
+      cols: "id, tbl, row_id AS rowId, ver",
+    },
+  ];
+  const after = (key: string) => cursors[key] ?? [-1, ""];
 
-  const results = await env.DB.batch(stmts);
-  const meta = Object.fromEntries((results[0].results as { k: string; v: number }[]).map((r) => [r.k, r.v]));
-  const rows: Record<string, Record<string, unknown>[]> = {};
-  const next: Record<string, Cursor> = {};
+  // Round 1: meta counters and how many rows wait in each table (counted up to PAGE + 1).
+  const counted = await env.DB.batch([
+    env.DB.prepare("SELECT k, v FROM meta WHERE k IN ('seq', 'sale_no', 'return_no', 'product_no')"),
+    ...sources.map((s) => env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${s.from} LIMIT ${PAGE + 1})`).bind(...after(s.key))),
+  ]);
+  const meta = Object.fromEntries((counted[0].results as { k: string; v: number }[]).map((r) => [r.k, r.v]));
+
+  // Share PAGE rows across the tables in order; whatever doesn't fit comes on the next page.
+  let left = PAGE;
   let more = false;
-  const keys = [...readable.map((t) => t.key), "tombstones"];
-  keys.forEach((key, i) => {
-    const list = results[i + 1].results as Record<string, unknown>[];
-    rows[key] = list;
+  const take = sources.map((s, i) => {
+    const n = Number((counted[i + 1].results[0] as { n: number } | undefined)?.n ?? 0);
+    const t = Math.min(n, left);
+    left -= t;
+    if (t < n) more = true;
+    return t;
+  });
+
+  // Round 2: only the rows that fit.
+  const picked = sources.map((s, i) => ({ s, n: take[i] })).filter((x) => x.n > 0);
+  const results = picked.length
+    ? await env.DB.batch(
+        picked.map(({ s, n }) => env.DB.prepare(`SELECT ${s.cols} FROM ${s.from} ORDER BY ver, id LIMIT ${n}`).bind(...after(s.key))),
+      )
+    : [];
+  const rows: Record<string, Record<string, unknown>[]> = Object.fromEntries(sources.map((s) => [s.key, []]));
+  const next: Record<string, Cursor> = {};
+  picked.forEach(({ s }, i) => {
+    const list = results[i].results as Record<string, unknown>[];
+    rows[s.key] = list;
     const last = list[list.length - 1];
-    if (last) next[key] = [Number(last.ver), String(last.id)];
-    if (list.length >= PAGE) more = true;
+    if (last) next[s.key] = [Number(last.ver), String(last.id)];
   });
 
   return json({

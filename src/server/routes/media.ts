@@ -77,14 +77,40 @@ function matches(header: string | null, id: string): boolean {
   });
 }
 
+/**
+ * Photos up to this size are read as hex text: D1 hands a BLOB to the Worker as a JSON
+ * array of numbers, which costs far more CPU to parse than one string. Hex doubles the
+ * size and a D1 value may be at most 2,000,000 bytes, so bigger photos use the BLOB.
+ */
+const HEX_MAX = 900_000;
+
+const HEX = (() => {
+  const t = new Uint8Array(128);
+  for (let i = 0; i < 10; i++) t[48 + i] = i;
+  for (let i = 0; i < 6; i++) t[65 + i] = t[97 + i] = 10 + i;
+  return t;
+})();
+
+function fromHex(s: string): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(s.length >> 1);
+  for (let i = 0, j = 0; i < out.length; i++, j += 2) out[i] = (HEX[s.charCodeAt(j)] << 4) | HEX[s.charCodeAt(j + 1)];
+  return out;
+}
+
 /** GET /api/media/<64 hex>. Called by the router in index.ts for paths matching MEDIA_PATH. */
 export async function serveMedia(req: Request, env: Env, id: string): Promise<Response> {
   const headers = { "Cache-Control": CACHE, ETag: `"${id}"` };
   if (matches(req.headers.get("if-none-match"), id)) return new Response(null, { status: 304, headers });
-  const row = await env.MEDIA.prepare("SELECT mime, bytes FROM photos WHERE id = ?1").bind(id).first<{ mime: string; bytes: ArrayBuffer | number[] }>();
+  const row = await env.MEDIA.prepare(
+    `SELECT mime, CASE WHEN size <= ${HEX_MAX} THEN hex(bytes) END AS hex, CASE WHEN size > ${HEX_MAX} THEN bytes END AS bytes
+     FROM photos WHERE id = ?1`,
+  )
+    .bind(id)
+    .first<{ mime: string; hex: string | null; bytes: ArrayBuffer | number[] | null }>();
   if (!row) return json({ error: "Not found." }, 404);
-  // D1 returns BLOBs as arrays of numbers (or an ArrayBuffer locally); both turn into bytes here.
-  const body = row.bytes instanceof ArrayBuffer ? new Uint8Array(row.bytes) : Uint8Array.from(row.bytes);
+  // Large photos: D1 returns BLOBs as arrays of numbers (or an ArrayBuffer locally).
+  const body =
+    row.hex !== null ? fromHex(row.hex) : row.bytes instanceof ArrayBuffer ? new Uint8Array(row.bytes) : Uint8Array.from(row.bytes ?? []);
   return new Response(body, { headers: { ...headers, "Content-Type": row.mime } });
 }
 

@@ -60,7 +60,9 @@ async function login(req: Request, env: Env): Promise<Response> {
   const password = str(body.password, "Password", 1, 200, false);
   const ip = clientIp(req);
   const now = Date.now();
-  const kLogin = `login:${loginId}`;
+  // Per login *and* IP: the Super Admin login is public, so a lock on the login alone
+  // would let anyone keep it locked. The per-IP lock still caps guesses from one place.
+  const kLogin = `login:${loginId}|${ip}`;
   const kIp = `login-ip:${ip}`;
 
   if (!(await rate(env.LOGIN_LIMIT, ip))) throw tooMany(60);

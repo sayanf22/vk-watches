@@ -257,7 +257,10 @@ export const HELP: Record<string, PageHelpContent> = {
       "Tap Pause to stop one for a while, and Resume to start it again. Dates missed while paused are posted when you resume.",
       "Tap the bin to stop it for good. Entries it already posted stay in Records.",
     ],
-    tips: ["Repeats are checked every 15 minutes and whenever someone opens Money Manager."],
+    tips: [
+      "Repeats are checked every 15 minutes and whenever someone opens Money Manager.",
+      "A posted entry is a normal entry: if one month's amount was different, change it in Records. Deleting it does not post it again.",
+    ],
   },
   "payment-modes": {
     title: "Payment modes",

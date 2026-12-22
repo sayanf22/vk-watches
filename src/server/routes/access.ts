@@ -4,7 +4,7 @@
  */
 import type { Env } from "../cf";
 import { ApiError, clearCookie, clientIp, CUSTOMER_COOKIE, json, readJson, setCookie } from "../http";
-import { check, clear, fail, LOCKS, rate } from "../limits";
+import { check, clear, COUNT_SQL, countParams, fail, LOCKS, rate } from "../limits";
 import { createSession, CUSTOMER_SESSION_MS, endedWhy, endSession, getCustomer, isLive } from "../session";
 import { Tx, VER } from "../tx";
 import { mobile, str } from "../validate";
@@ -24,7 +24,7 @@ async function codeType(env: Env, raw: unknown): Promise<string | null> {
 /** Rate limit + lock check shared by check and enter. Returns a response when blocked. */
 async function guard(env: Env, ip: string, now: number): Promise<Response | null> {
   if (!(await rate(env.ACCESS_LIMIT, ip))) return locked(60);
-  const wait = await check(env.DB, [`code:${ip}`, `code-hour:${ip}`], now);
+  const wait = await check(env.DB, [`code:${ip}`, `code-hour:${ip}`, `enter:${ip}`], now);
   return wait ? locked(wait) : null;
 }
 
@@ -84,6 +84,8 @@ async function enter(req: Request, env: Env): Promise<Response> {
   const s = await createSession(tx, "customer", { customerMobile: mob, customerType: type, name, expiresAt: now + CUSTOMER_SESSION_MS, ip }, now);
   const nameAt = tx.add("SELECT name, id FROM customers WHERE mobile = ?1", mob);
   tx.add("DELETE FROM auth_failures WHERE key = ?1", `code:${ip}`);
+  // Every entry writes several rows: 30 entries per IP in 15 minutes, then a 15-minute wait.
+  tx.add(COUNT_SQL, ...countParams(`enter:${ip}`, LOCKS.enter, now));
   tx.audit({ userId: null, byLine: name }, "access.enter", s.id, { type }, ip);
   const results = await tx.run();
   const c = results[nameAt].results[0] as { name: string; id: string };

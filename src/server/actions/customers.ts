@@ -70,6 +70,11 @@ const remove: Action = {
     const sale = await c.env.DB.prepare("SELECT 1 AS x FROM sales WHERE customer_id = ?1 LIMIT 1").bind(customerId).first();
     if (sale) throw new ApiError(409, "This customer has purchases, so they can't be deleted.");
     const tx = new Tx(c.env.DB).bump();
+    // A customer who is in the catalogue right now: that visit ends with the delete.
+    tx.add(
+      `UPDATE sessions SET ended_at = ?1, end_reason = 'admin', ver = ${VER} WHERE kind = 'customer' AND customer_id = ?2 AND ended_at IS NULL`,
+      c.now, customerId,
+    );
     const del = tx.add("DELETE FROM customers WHERE id = ?1", customerId);
     tx.tomb("customers", customerId);
     tx.audit(actorOf(c), "customer.delete", customerId, undefined, c.ip);

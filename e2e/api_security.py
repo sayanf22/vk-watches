@@ -125,6 +125,15 @@ with sync_playwright() as p:
     u = api(d, "POST", "/api/auth/login", {"login": "nobody@example.com", "password": "whatever-123"})
     ok(u.status == first.status and u.json.get("error") == first.json.get("error"), "unknown login gives the same status and message as a wrong password")
 
+    # The login lock is per login and IP: wrong tries from elsewhere don't lock the Super Admin out here.
+    keys = [x["key"] for x in d1(f"SELECT key FROM auth_failures WHERE key LIKE 'login:{SUPER}%'")]
+    ok(keys and all(k.startswith(f"login:{SUPER}|") for k in keys), f"the login lock key holds the IP ({keys})")
+    d1(f"DELETE FROM auth_failures WHERE key LIKE 'login:{SUPER}%'; "
+       f"INSERT INTO auth_failures (key, count, first_at, locked_until) VALUES ('login:{SUPER}|203.0.113.9', 0, 0, 99999999999999)")
+    r = api(request_context(p), "POST", "/api/auth/login", {"login": SUPER, "password": NEW_PW})
+    ok(r.status == 200, f"a lock from another IP doesn't block the right password here ({r.status})")
+    d1(f"DELETE FROM auth_failures WHERE key = 'login:{SUPER}|203.0.113.9'")
+
     rows = d1("SELECT action, COUNT(*) AS n FROM audit_log GROUP BY action")
     counts = {x["action"]: x["n"] for x in rows}
     ok(counts.get("login", 0) >= 3 and counts.get("login.fail", 0) >= 5, f"audit_log has login rows {counts}")

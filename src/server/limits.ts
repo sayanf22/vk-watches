@@ -14,7 +14,12 @@ export const LOCKS = {
   loginIp: { max: 20, windowMs: 15 * MIN, lockMs: 15 * MIN },
   code: { max: 5, windowMs: 15 * MIN, lockMs: MIN },
   codeHour: { max: 20, windowMs: 60 * MIN, lockMs: 15 * MIN },
+  /** Successful customer entries per IP (each writes several rows), with or without the rate-limit binding. */
+  enter: { max: 30, windowMs: 15 * MIN, lockMs: 15 * MIN },
 } as const;
+
+/** The longest window above; auth_failures rows older than this and not locked are spent. */
+export const LOCK_WINDOW_MAX = 60 * MIN;
 
 export type LockRule = (typeof LOCKS)[keyof typeof LOCKS];
 
@@ -44,23 +49,26 @@ export async function check(db: D1Database, keys: string[], now = Date.now()): P
  * the key is locked for lockMs and the count starts again. Returns seconds locked, or null.
  */
 export async function fail(db: D1Database, key: string, rule: LockRule, now = Date.now()): Promise<number | null> {
-  // ?1 key, ?2 now, ?3 max, ?4 window start, ?5 lock until
-  const fresh = "first_at < ?4";
-  const next = `(CASE WHEN ${fresh} THEN 1 ELSE count + 1 END)`;
   const row = await db
-    .prepare(
-      `INSERT INTO auth_failures (key, count, first_at, locked_until)
-       VALUES (?1, CASE WHEN ?3 <= 1 THEN 0 ELSE 1 END, ?2, CASE WHEN ?3 <= 1 THEN ?5 ELSE 0 END)
-       ON CONFLICT(key) DO UPDATE SET
-         locked_until = CASE WHEN ${next} >= ?3 THEN ?5 ELSE locked_until END,
-         first_at = CASE WHEN ${fresh} OR ${next} >= ?3 THEN ?2 ELSE first_at END,
-         count = CASE WHEN ${next} >= ?3 THEN 0 ELSE ${next} END
-       RETURNING locked_until`,
-    )
-    .bind(key, now, rule.max, now - rule.windowMs, now + rule.lockMs)
+    .prepare(COUNT_SQL)
+    .bind(...countParams(key, rule, now))
     .first<{ locked_until: number }>();
   return row && row.locked_until > now ? secondsLeft(row.locked_until, now) : null;
 }
+
+// ?1 key, ?2 now, ?3 max, ?4 window start, ?5 lock until
+const FRESH = "first_at < ?4";
+const NEXT = `(CASE WHEN ${FRESH} THEN 1 ELSE count + 1 END)`;
+/** Counts one event for a key (see fail()); also usable inside a Tx batch with countParams(). */
+export const COUNT_SQL = `INSERT INTO auth_failures (key, count, first_at, locked_until)
+       VALUES (?1, CASE WHEN ?3 <= 1 THEN 0 ELSE 1 END, ?2, CASE WHEN ?3 <= 1 THEN ?5 ELSE 0 END)
+       ON CONFLICT(key) DO UPDATE SET
+         locked_until = CASE WHEN ${NEXT} >= ?3 THEN ?5 ELSE locked_until END,
+         first_at = CASE WHEN ${FRESH} OR ${NEXT} >= ?3 THEN ?2 ELSE first_at END,
+         count = CASE WHEN ${NEXT} >= ?3 THEN 0 ELSE ${NEXT} END
+       RETURNING locked_until`;
+
+export const countParams = (key: string, rule: LockRule, now: number) => [key, now, rule.max, now - rule.windowMs, now + rule.lockMs];
 
 export async function clear(db: D1Database, key: string): Promise<void> {
   await db.prepare("DELETE FROM auth_failures WHERE key = ?1").bind(key).run();

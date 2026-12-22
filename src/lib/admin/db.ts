@@ -249,7 +249,8 @@ const b64url = (s: string) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").re
 async function pull(): Promise<void> {
   const gen = generation;
   let paging = false;
-  for (let page = 0; page < 100; page++) {
+  // The server sends at most 700 rows per page.
+  for (let page = 0; page < 1000; page++) {
     const qs = new URLSearchParams();
     if (seq !== null && !paging) qs.set("seq", String(seq));
     if (Object.keys(cursors).length) qs.set("c", b64url(JSON.stringify(cursors)));

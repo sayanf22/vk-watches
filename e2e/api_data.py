@@ -20,6 +20,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import sys
 import time
 
@@ -36,7 +37,8 @@ MOB_RES = "9123400002"
 MOB_A = "9123400003"
 MOB_B = "9123400004"
 MOB_ADMIN = "9123400005"
-MOBILES = [MOB_TWICE, MOB_RES, MOB_A, MOB_B, MOB_ADMIN]
+MOB_GONE = "9123400008"
+MOBILES = [MOB_TWICE, MOB_RES, MOB_A, MOB_B, MOB_ADMIN, MOB_GONE]
 
 
 def act(ctx, type_, input_=None):
@@ -130,6 +132,28 @@ def people(p):
     ok(s2.json == {"same": True, "seq": s1.json["seq"]}, f"second sync with the same seq -> same:true ({s2.json})")
     ok(api(request_context(p), "GET", "/api/admin/sync", origin=None).status == 401, "sync without a cookie -> 401")
 
+    # ---------- sync pages: at most 700 rows per answer across all tables ----------
+    d1(
+        "UPDATE meta SET v = v + 1 WHERE k = 'seq'; "
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 900) "
+        "INSERT INTO stock_moves (id, at, product_id, warehouse_id, qty, reason, by_line, note, ver) "
+        "SELECT printf('e2e-mv-%04d', i), 1700000000000 + i, 'e2e-p1', 'wh1', 1, 'added', 'E2E', '', (SELECT v FROM meta WHERE k='seq') FROM n"
+    )
+    pages, seen, cur, last = [], [], {}, None
+    for _ in range(20):
+        last = sync(sa, None, cur)
+        if last.status != 200:
+            break
+        pages.append(sum(len(v) for v in last.json["rows"].values()))
+        seen += [x["id"] for x in last.json["rows"].get("moves", []) if x["id"].startswith("e2e-mv-")]
+        cur.update(last.json.get("cursors") or {})
+        if not last.json.get("more"):
+            break
+    ok(len(pages) >= 2 and max(pages) <= 700, f"a full load of 900+ rows comes in pages of at most 700 rows ({pages})")
+    ok(last is not None and last.status == 200 and not last.json.get("more"), "paging ends with more = false")
+    ok(len(seen) == 900 and len(set(seen)) == 900, f"every row arrives exactly once across the pages ({len(seen)}, {len(set(seen))} unique)")
+    d1("DELETE FROM stock_moves WHERE id LIKE 'e2e-mv-%'")
+
     # ---------- team logins ----------
     r = act(sa, "team.create", {"name": "E2E Staff", "login": STAFF_LOGIN, "role": "staff", "password": PW})
     ok(r.status == 200 and r.json.get("id"), f"team.create staff ({r.status} {r.json})")
@@ -192,6 +216,30 @@ def people(p):
     s4 = sync(sa, s3.json["seq"], s3.json.get("cursors"))
     tombs = s4.json.get("rows", {}).get("tombstones", [])
     ok(any(t["tbl"] == "customers" and t["rowId"] == cust_id for t in tombs), "the delete reaches sync as a tombstone")
+
+    # Deleting a customer who is in the catalogue right now ends that visit.
+    gone = request_context(p)
+    r = enter(gone, regular, "Gone Customer", MOB_GONE)
+    ok(r.status == 200, f"a customer enters ({r.status})")
+    gone_id = d1(f"SELECT id FROM customers WHERE mobile='{MOB_GONE}'")[0]["id"]
+    r = act(sa, "customer.delete", {"id": gone_id})
+    ok(r.status == 200, f"Super Admin deletes the customer during the visit ({r.status})")
+    live = d1(f"SELECT COUNT(*) AS n FROM sessions WHERE customer_id = '{gone_id}' AND ended_at IS NULL")[0]["n"]
+    ok(live == 0, f"the customer's open visit is ended in the same change ({live} open)")
+    r = api(gone, "POST", "/api/list", {"op": "add", "productId": "e2e-p1", "qty": None})
+    ok(r.status == 401 and (r.json or {}).get("ended") == "admin", f"their next My list change -> 401 ended 'admin', not 500 ({r.status} {r.json})")
+
+    # Successful entries are capped per IP (30 per 15 minutes), with or without the rate-limit binding.
+    keys = d1("SELECT key FROM auth_failures WHERE key LIKE 'enter:%'")
+    ok(len(keys) == 1, f"each entry is counted per IP ({keys})")
+    if keys:
+        ek = keys[0]["key"]
+        d1(f"UPDATE auth_failures SET count = 29 WHERE key = '{ek}'")
+        r = api(request_context(p), "POST", "/api/access/enter", {"code": regular, "name": "Gone Customer", "mobile": MOB_GONE})
+        ok(r.status == 200, f"the 30th entry still opens the catalogue ({r.status})")
+        r = api(request_context(p), "POST", "/api/access/enter", {"code": regular, "name": "Gone Customer", "mobile": MOB_GONE})
+        ok(r.status == 429 and (r.json or {}).get("reason") == "locked", f"the 31st entry from the same IP waits ({r.status} {r.json})")
+        d1(f"DELETE FROM auth_failures WHERE key = '{ek}'")
 
     # ---------- catalogue price tier ----------
     res = request_context(p)
@@ -557,6 +605,14 @@ def products(p):
     ok(status == 304 and "immutable" in headers.get("cache-control", ""), f"matching If-None-Match -> 304 ({status})")
     ok(media_get(anon, "/api/media/" + "0" * 64)[0] == 404, "unknown photo id -> 404")
     ok(media_get(anon, "/api/media/not-a-hash")[0] == 404, "malformed photo path -> 404")
+    # Over 900 KB the photo is read as a BLOB instead of hex text; both give back the same bytes.
+    large = b"RIFF\x00\x00\x00\x00WEBP" + os.urandom(1_000_000)
+    r = upload(st, large)
+    ok(r.status == 200, f"a 1 MB WebP body is accepted ({r.status})")
+    if r.status == 200:
+        status, headers, body = media_get(anon, r.json["url"])
+        ok(status == 200 and body == large, f"GET serves the 1 MB photo byte for byte ({status}, {len(body or b'')} bytes)")
+        d1(f"DELETE FROM photos WHERE id = '{r.json['id']}'", db="vk-watches-media")
     photo = f"/api/media/{pid_hash}"
 
     # ---------- products ----------
@@ -724,7 +780,7 @@ def products_ui(p, brand):
         ok(False, "a photo picked from a file is resized, uploaded and shown")
     src = dlg.locator("img[src^='/api/media/']").first.get_attribute("src") or ""
     mime = d1(f"SELECT mime, size FROM photos WHERE id = '{src.rsplit('/', 1)[-1]}'", db="vk-watches-media")
-    ok(bool(mime) and mime[0]["mime"] in ("image/webp", "image/jpeg") and mime[0]["size"] <= 600_000, f"the uploaded photo is a small WebP/JPEG ({mime})")
+    ok(bool(mime) and mime[0]["mime"] in ("image/webp", "image/jpeg") and mime[0]["size"] <= 250_000, f"the uploaded photo is a small WebP/JPEG ({mime})")
     dlg.get_by_placeholder("e.g. Heritage Diver 41").fill("E2E From Browser")
     dlg.locator("label", has_text="Product code").locator("input").fill("E2EP-UI")
     dlg.locator("label", has_text="Brand").locator("select").select_option(value=brand)

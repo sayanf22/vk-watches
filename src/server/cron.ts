@@ -3,6 +3,7 @@
  */
 import { runDue } from "./actions/money";
 import type { Env, Scheduled } from "./cf";
+import { LOCK_WINDOW_MAX } from "./limits";
 import { Tx, VER } from "./tx";
 
 /** Marks customer sessions whose 2 hours are over as ended (end_reason 'expired'). */
@@ -41,10 +42,23 @@ export async function cleanupMedia(env: Env, now: number): Promise<void> {
   await env.MEDIA.batch(drop.map((x) => env.MEDIA.prepare("DELETE FROM photos WHERE id = ?1").bind(x)));
 }
 
+/**
+ * Once a day (same run as cleanupMedia): deletes sign-in and access-code counters that are
+ * not locked and whose window is over, so they would start again from zero anyway.
+ */
+export async function cleanupCounters(env: Env, now: number): Promise<void> {
+  const d = new Date(now);
+  if (d.getUTCHours() !== 20 || d.getUTCMinutes() >= 15) return;
+  await env.DB.prepare("DELETE FROM auth_failures WHERE locked_until <= ?1 AND first_at < ?2")
+    .bind(now, now - LOCK_WINDOW_MAX)
+    .run();
+}
+
 export async function handleScheduled(c: Scheduled, env: Env): Promise<void> {
   const now = Date.now();
   await expireSessions(env, now);
   // Due repeating money entries (max 20 per run, one batch).
   await runDue(env, now);
   await cleanupMedia(env, c.scheduledTime || now);
+  await cleanupCounters(env, c.scheduledTime || now);
 }
