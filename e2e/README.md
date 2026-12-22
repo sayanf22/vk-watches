@@ -62,6 +62,7 @@ The Next.js/OpenNext build itself works on the system Node.
    ```powershell
    $env:PYTHONIOENCODING = 'utf-8'
    python e2e/api_security.py https://localhost:8787
+   python e2e/pages_static.py https://localhost:8787
    python e2e/api_data.py https://localhost:8787 --part people
    python e2e/api_data.py https://localhost:8787 --part products
    python e2e/api_data.py https://localhost:8787 --part money
@@ -77,6 +78,7 @@ The Next.js/OpenNext build itself works on the system Node.
 | Script | Covers |
 | --- | --- |
 | `api_security.py` | admin 404 gate, first sign-in, cookie flags, lockout, Origin check, access codes, session expiry by cron |
+| `pages_static.py` | pages served from the prerendered cache (`x-opennext-cache: HIT`) for HTML, RSC and segment prefetch, Cache-Control per page type, admin 404 gate, the Worker's 404 for unknown paths, trailing-slash 308, robots.txt and icons, no CSP violations or sideways scroll on `/` and `/vk-admin` |
 | `api_data.py --part people` | sync, role limits, codes, team, sessions, customers, settings, catalogue prices, My list |
 | `api_data.py --part products` | photo upload and serving, products, stock add/remove/move/set, Sold out |
 | `api_data.py --part money` | sales, mark paid, returns, Money Manager, repeating entries with cron |
