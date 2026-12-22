@@ -41,8 +41,12 @@ The Next.js/OpenNext build itself works on the system Node.
 2. Build the app (needed again after any change outside `src/server/`):
 
    ```powershell
-   npx opennextjs-cloudflare build
+   npm run build
    ```
+
+   This is `opennextjs-cloudflare build` plus `scripts/postbuild.mjs`, which copies the prerendered
+   pages into the static assets (so pages are served without loading the Next.js server) and checks
+   them against `src/server/pages.json`. A bare `npx opennextjs-cloudflare build` skips that step.
 
 3. Start the local server in its own window and wait for `Ready on https://127.0.0.1:8787`:
 
