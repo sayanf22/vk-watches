@@ -1,62 +1,79 @@
 /**
- * Catalogue service.
+ * Catalogue service (customer site).
  *
- * FRONTEND PHASE: builds the customer view from the demo database, so products
- * and stock changed in the Staff/Accounts panels show here.
- * BACKEND PHASE: replaced by GET /api/catalogue. The Worker reads the price view
- * from the session cookie and returns only that price and a sold-out flag, so a
- * reseller's browser never receives wholesale prices or stock counts.
+ * GET /api/catalogue is built on the Worker from the session cookie: one price for
+ * the customer's type and a sold-out flag, so a reseller's browser never receives
+ * wholesale prices or stock counts. An admin gets the preview with all three prices.
+ * The page polls every 60 s while visible; the server answers {same:true} cheaply
+ * when nothing in the catalogue changed, and always sends the session's end time.
  */
-import { CORE_CATEGORIES, nameOf, readDB, totalStock } from "./admin/db";
-import type { Catalogue, CatalogueProduct } from "./types";
+import { useEffect, useState } from "react";
+import { setPublicSettings } from "./admin/db";
+import type { Catalogue, CatalogueProduct, SiteSettings } from "./types";
 
-const NEW_FOR_DAYS = 7;
+export type CatalogueEnded = "admin" | "expired" | null;
 
-export async function getCatalogue(): Promise<Catalogue> {
-  await new Promise((r) => setTimeout(r, 250));
-  return buildCatalogue();
+export interface CatalogueState {
+  catalogue: Catalogue | null;
+  /** Latest session end time from the server (moves when the Super Admin adds time). */
+  expiresAt: number | null;
+  /** Set when the server says the viewer is no longer allowed in: why the session ended. */
+  ended: CatalogueEnded | undefined;
 }
 
-/** preview = an admin looking at the catalogue: shows all three prices. */
-export function buildCatalogue(preview = false): Catalogue {
-  const db = readDB();
-  // Temporary until GET /api/catalogue (stage 3) picks the price from the session on the server.
-  const view = "regular";
-  const now = Date.now();
-  const products: CatalogueProduct[] = db.products
-    .filter((p) => !p.hidden)
-    .map((p) => {
-      const brand = nameOf(db.brands, p.brandId);
-      return {
-        id: p.id,
-        code: p.code,
-        name: p.name,
-        brand,
-        category: nameOf(db.categories, p.categoryIds[0] ?? ""),
-        categories: p.categoryIds.map((id) => nameOf(db.categories, id)),
-        price: p.prices[view],
-        soldOut: totalStock(p) <= 0,
-        isNew: now - p.createdAt <= NEW_FOR_DAYS * 86_400_000,
-        addedAt: p.createdAt,
-        specs: p.specs.filter((s) => s.value.trim()),
-        allPrices: preview ? { ...p.prices } : undefined,
-        photos: (p.photos.length ? p.photos : ["/brand/vk-dark.png"]).map((src, i) => ({
-          src,
-          alt: `${brand} ${p.name}, photo ${i + 1}`,
-        })),
-      };
-    });
-  const usedCats = new Set(products.flatMap((p) => p.categories));
-  const usedBrands = new Set(products.map((p) => p.brand));
-  // Unisex, Men, Women and Premium Range always show, in that order. Other categories show once a watch uses them.
-  const names = db.categories.map((c) => c.name);
-  const core = CORE_CATEGORIES.filter((n) => names.includes(n));
-  const others = names.filter((n) => !CORE_CATEGORIES.includes(n) && usedCats.has(n));
-  return {
-    categories: [...core, ...others],
-    brands: db.brands.map((b) => b.name).filter((n) => usedBrands.has(n)).sort(),
-    products,
-  };
+interface CatalogueResponse {
+  same?: boolean;
+  cs?: number;
+  catalogue?: Catalogue;
+  session?: { expiresAt: number } | null;
+  settings?: SiteSettings;
+  ended?: CatalogueEnded;
+}
+
+/** viewer: "customer" (own prices), "preview" (admin, all prices) or null (not signed in yet: no request). */
+export function useCatalogue(viewer: "customer" | "preview" | null): CatalogueState {
+  const [state, setState] = useState<CatalogueState>({ catalogue: null, expiresAt: null, ended: undefined });
+
+  useEffect(() => {
+    if (!viewer) return;
+    let cs: number | null = null;
+    let stopped = false;
+    const load = async () => {
+      try {
+        const r = await fetch(`/api/catalogue${cs !== null ? `?cs=${cs}` : ""}`, { credentials: "same-origin", cache: "no-store" });
+        const data = (await r.json().catch(() => ({}))) as CatalogueResponse;
+        if (stopped) return;
+        if (r.status === 401) {
+          setState((s) => ({ ...s, ended: data.ended ?? null }));
+          return;
+        }
+        if (!r.ok) return;
+        if (data.settings) setPublicSettings(data.settings);
+        const expiresAt = data.session?.expiresAt ?? null;
+        if (data.same || !data.catalogue) {
+          setState((s) => (s.expiresAt === expiresAt ? s : { ...s, expiresAt }));
+          return;
+        }
+        cs = data.cs ?? null;
+        setState({ catalogue: data.catalogue, expiresAt, ended: undefined });
+      } catch {
+        // Offline: keep what is on screen and try again on the next poll.
+      }
+    };
+    void load();
+    const tick = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const id = setInterval(tick, 60_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      stopped = true;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [viewer]);
+
+  return state;
 }
 
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });

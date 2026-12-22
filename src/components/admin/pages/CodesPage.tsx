@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Copy, Eye, EyeOff, RefreshCw } from "lucide-react";
-import { endSessions, isLive, TYPE_LABEL, useDB, writeDB } from "@/lib/admin/db";
+import { useAction } from "@/lib/admin/api";
+import { isLive, TYPE_LABEL, useDB } from "@/lib/admin/db";
 import { formatPrice } from "@/lib/catalogue";
 import type { CustomerType } from "@/lib/types";
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, Toggle, toast } from "../ui";
@@ -84,14 +85,13 @@ export function CodesPage() {
 function EditCode({ type, current, others, onClose }: { type: CustomerType; current: string; others: string[]; onClose: () => void }) {
   const [code, setCode] = useState(() => makeCode(type));
   const [logout, setLogout] = useState(false);
+  const [run, busy] = useAction();
   const err = code.length < 6 ? "Use at least 6 letters or numbers." : others.includes(code) || code === current ? "This code is already in use." : null;
-  const save = () => {
-    if (err) return;
-    writeDB((d) => {
-      d.codes[type] = code;
-    });
-    const n = logout ? endSessions((s) => s.kind === "customer" && s.customerType === type) : 0;
-    toast(n ? `Code changed, ${n} logged out` : "Code changed");
+  const save = async () => {
+    if (err || busy) return;
+    const r = await run<{ count: number }>("codes.save", { type, code, logoutType: logout });
+    if (!r) return;
+    toast(r.count ? `Code changed, ${r.count} logged out` : "Code changed");
     onClose();
   };
   return (
@@ -102,7 +102,7 @@ function EditCode({ type, current, others, onClose }: { type: CustomerType; curr
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={!!err}>Save code</Button>
+          <Button onClick={() => void save()} disabled={!!err || busy}>{busy ? "Saving…" : "Save code"}</Button>
         </>
       }
     >

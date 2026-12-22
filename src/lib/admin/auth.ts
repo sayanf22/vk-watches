@@ -7,7 +7,7 @@
  * - Signed in until logout, or until the Super Admin logs the person out or turns the login off.
  */
 import { useSyncExternalStore } from "react";
-import type { Role } from "./db";
+import type { Role } from "./model";
 
 export type SignInResult = { ok: true; role: Role } | { ok: false; error: string };
 
@@ -78,6 +78,11 @@ export async function signIn(identifier: string, password: string): Promise<Sign
 export async function signOut(): Promise<void> {
   await post("/api/auth/logout");
   set(null);
+}
+
+/** The server answered 401 (session ended elsewhere): show the sign-in page. */
+export function markSignedOut(): void {
+  if (state !== null) set(null);
 }
 
 /** Changes the signed-in person's own password. */

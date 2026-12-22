@@ -3,10 +3,8 @@
 import { useState } from "react";
 import { Clock, LogOut } from "lucide-react";
 import { useAdminSession } from "@/lib/admin/auth";
+import { act, ApiError } from "@/lib/admin/api";
 import {
-  endSession,
-  endSessions,
-  extendSession,
   EXTENSIONS,
   fmtAgo,
   fmtLeft,
@@ -19,6 +17,17 @@ import {
 } from "@/lib/admin/db";
 import { formatPhone } from "@/lib/settings";
 import { Badge, Button, Card, ConfirmDialog, Empty, PageHeader, Segments, toast, useNow } from "../ui";
+
+/** For ConfirmDialog: runs the action, toasts the result, and keeps the dialog open on an error. */
+async function confirmAct<T>(type: string, input: Record<string, unknown>, done: (r: T) => string): Promise<boolean> {
+  try {
+    toast(done(await act<T>(type, input)));
+    return true;
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : "Something went wrong. Please try again.", "bad");
+    return false;
+  }
+}
 
 export function OnlinePage() {
   const db = useDB();
@@ -51,10 +60,9 @@ export function OnlinePage() {
         confirmLabel="Yes, log out everyone"
         tone="danger"
         onClose={() => setAskAll(false)}
-        onConfirm={() => {
-          const n = endSessions((s) => s.kind === "customer");
-          toast(`${n} customers logged out`);
-        }}
+        onConfirm={() =>
+          confirmAct("sessions.endAllCustomers", {}, (r: { count: number }) => `${r.count} customers logged out`)
+        }
       >
         <p className="text-sm text-slate">Every customer catalogue closes at once. Staff and accounts stay signed in.</p>
       </ConfirmDialog>
@@ -138,8 +146,8 @@ function Row({ s, now, isMe }: { s: Session; now: number; isMe: boolean }) {
         onClose={() => setAsk(null)}
         onConfirm={() => {
           if (ask?.kind !== "extend") return;
-          extendSession(s.id, ask.ms);
-          toast(`${s.name}: ${ask.label} added`);
+          const label = ask.label;
+          return confirmAct("sessions.extend", { sessionId: s.id, ms: ask.ms }, () => `${s.name}: ${label} added`);
         }}
       >
         {s.expiresAt && ask?.kind === "extend" && (
@@ -165,10 +173,7 @@ function Row({ s, now, isMe }: { s: Session; now: number; isMe: boolean }) {
         confirmLabel="Yes, log out"
         tone="danger"
         onClose={() => setAsk(null)}
-        onConfirm={() => {
-          endSession(s.id);
-          toast(`${s.name} logged out`);
-        }}
+        onConfirm={() => confirmAct("sessions.end", { sessionId: s.id }, () => `${s.name} logged out`)}
       >
         <p className="text-sm text-slate">
           {s.kind === "customer"

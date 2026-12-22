@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { resetDemoData, useDB, writeDB } from "@/lib/admin/db";
+import { useAction } from "@/lib/admin/api";
+import { useDB } from "@/lib/admin/db";
 import { digits10, formatPhone } from "@/lib/settings";
 import { changePassword, useAdminSession } from "@/lib/admin/auth";
-import { Button, Card, CardHeader, ConfirmButton, Field, Input, PageHeader, Toggle, toast } from "../ui";
+import { Button, Card, CardHeader, Field, Input, PageHeader, Toggle, toast } from "../ui";
 
 export function SettingsPage() {
   const db = useDB();
@@ -14,10 +15,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" description="Contact details on the website and your own login." />
       <div className="grid gap-6 xl:grid-cols-2">
         <ContactForm key={JSON.stringify(db.settings)} />
-        <div className="flex flex-col gap-6">
-          <PasswordForm />
-          <DemoTools />
-        </div>
+        <PasswordForm />
       </div>
     </div>
   );
@@ -29,20 +27,17 @@ function ContactForm() {
   const [waUrl, setWaUrl] = useState(db.settings.whatsappUrl);
   const [waNum, setWaNum] = useState(db.settings.whatsappNumber);
   const [tried, setTried] = useState(false);
+  const [run, busy] = useAction();
   const errs = {
     phone: digits10(phone).length !== 10 ? "Enter a 10-digit number." : null,
     waUrl: !/^https:\/\/(wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com)\//.test(waUrl.trim()) ? "Use a WhatsApp link starting with https://wa.me/" : null,
     waNum: digits10(waNum).length !== 10 ? "Enter a 10-digit WhatsApp number." : null,
   };
-  const save = () => {
+  const save = async () => {
     setTried(true);
-    if (errs.phone || errs.waUrl || errs.waNum) return;
-    writeDB((d) => {
-      d.settings.phone = digits10(phone);
-      d.settings.whatsappUrl = waUrl.trim();
-      d.settings.whatsappNumber = digits10(waNum);
-    });
-    toast("Contact details saved. The website shows them now.");
+    if (errs.phone || errs.waUrl || errs.waNum || busy) return;
+    const r = await run("settings.save", { phone: digits10(phone), whatsappUrl: waUrl.trim(), whatsappNumber: digits10(waNum) });
+    if (r) toast("Contact details saved. The website shows them within a minute.");
   };
   return (
     <Card>
@@ -58,7 +53,7 @@ function ContactForm() {
           <Input value={waNum} onChange={(e) => setWaNum(e.target.value.replace(/[^\d+ ]/g, "").slice(0, 16))} inputMode="tel" />
         </Field>
         <div className="flex justify-end">
-          <Button onClick={save}>Save contact details</Button>
+          <Button onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save contact details"}</Button>
         </div>
       </div>
     </Card>
@@ -113,27 +108,6 @@ function PasswordForm() {
             {busy ? "Saving…" : "Change password"}
           </Button>
         </div>
-      </div>
-    </Card>
-  );
-}
-
-function DemoTools() {
-  return (
-    <Card className="border-dashed border-sky">
-      <CardHeader title="Demo only" />
-      <div className="flex flex-col gap-4 p-5">
-        <p className="text-sm text-slate">Sample data (customers, sales, expenses) is saved in this browser only. Reset brings back the starting sample.</p>
-        <ConfirmButton
-          variant="danger"
-          confirmText="Tap again to reset everything"
-          onConfirm={() => {
-            resetDemoData();
-            toast("Demo data reset");
-          }}
-        >
-          Reset demo data
-        </ConfirmButton>
       </div>
     </Card>
   );

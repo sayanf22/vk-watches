@@ -24,7 +24,7 @@ interface UserRow {
   active: number;
 }
 
-function pepperOf(env: Env): string {
+export function pepperOf(env: Env): string {
   if (!env.PASSWORD_PEPPER) throw new ApiError(500, "Sign-in is not set up yet. The PASSWORD_PEPPER secret is missing.");
   return env.PASSWORD_PEPPER;
 }

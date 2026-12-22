@@ -8,9 +8,13 @@
 import type { Ctx, Env, NextHandler, Scheduled } from "./cf";
 import { handleScheduled as runCron } from "./cron";
 import { ApiError, err, sameOrigin, withSecurityHeaders } from "./http";
+import { actionRoutes } from "./actions/index";
 import { accessRoutes } from "./routes/access";
 import { authRoutes } from "./routes/auth";
+import { catalogueRoutes } from "./routes/catalogue";
+import { listRoutes } from "./routes/list";
 import { publicRoutes } from "./routes/public";
+import { syncRoutes } from "./routes/sync";
 import { getAdmin } from "./session";
 import { friendlyDbError } from "./tx";
 
@@ -20,6 +24,10 @@ const ROUTES: Record<string, Route> = {
   ...authRoutes,
   ...accessRoutes,
   ...publicRoutes,
+  ...syncRoutes,
+  ...catalogueRoutes,
+  ...listRoutes,
+  ...actionRoutes,
 };
 
 const PATHS = new Set(Object.keys(ROUTES).map((k) => k.slice(k.indexOf(" ") + 1)));

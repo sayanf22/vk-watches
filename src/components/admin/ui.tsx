@@ -562,9 +562,11 @@ export function ConfirmDialog({
   children: React.ReactNode;
   confirmLabel: string;
   tone?: "primary" | "danger";
-  onConfirm: () => void;
+  /** May be async. Returning false (or resolving to false) keeps the dialog open, e.g. after an error. */
+  onConfirm: () => void | boolean | Promise<void | boolean>;
   onClose: () => void;
 }) {
+  const [busy, setBusy] = useState(false);
   return (
     <Modal
       open={open}
@@ -577,9 +579,15 @@ export function ConfirmDialog({
           </Button>
           <Button
             variant={tone === "danger" ? "dangerSolid" : "primary"}
-            onClick={() => {
-              onConfirm();
-              onClose();
+            disabled={busy}
+            onClick={async () => {
+              if (busy) return;
+              setBusy(true);
+              try {
+                if ((await onConfirm()) !== false) onClose();
+              } finally {
+                setBusy(false);
+              }
             }}
             autoFocus
           >

@@ -3,7 +3,8 @@
 /** Simple named lists: warehouses, categories, brands, payment modes. */
 import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { uid, useDB, writeDB, type DB } from "@/lib/admin/db";
+import { useAction } from "@/lib/admin/api";
+import { useDB, type DB } from "@/lib/admin/db";
 import { Badge, Button, Card, CardHeader, ConfirmButton, Empty, Field, Input, Modal, PageHeader, Select, Toggle, toast } from "../ui";
 
 /* ---------- warehouses ---------- */
@@ -61,6 +62,7 @@ function WarehouseForm({ value, onClose }: { value: { id?: string; name: string;
   const db = useDB()!;
   const [name, setName] = useState(value.name);
   const [place, setPlace] = useState(value.place);
+  const [run, busy] = useAction();
   const units = value.id ? db.products.reduce((a, p) => a + (p.stock[value.id!] ?? 0), 0) : 0;
   const dup = db.warehouses.some((w) => w.id !== value.id && w.name.toLowerCase() === name.trim().toLowerCase());
   const err = name.trim().length < 2 ? "Enter a name." : dup ? "This name is already used." : null;
@@ -75,12 +77,9 @@ function WarehouseForm({ value, onClose }: { value: { id?: string; name: string;
             <ConfirmButton
               variant="danger"
               className="mr-auto"
-              disabled={units > 0}
-              onConfirm={() => {
-                writeDB((d) => {
-                  d.warehouses = d.warehouses.filter((w) => w.id !== value.id);
-                  for (const p of d.products) delete p.stock[value.id!];
-                });
+              disabled={units > 0 || busy}
+              onConfirm={async () => {
+                if (!(await run("warehouse.delete", { id: value.id }))) return;
                 toast("Warehouse deleted");
                 onClose();
               }}
@@ -90,17 +89,14 @@ function WarehouseForm({ value, onClose }: { value: { id?: string; name: string;
           )}
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button
-            disabled={!!err}
-            onClick={() => {
-              writeDB((d) => {
-                if (value.id) Object.assign(d.warehouses.find((w) => w.id === value.id)!, { name: name.trim(), place: place.trim() });
-                else d.warehouses.push({ id: uid(), name: name.trim(), place: place.trim() });
-              });
+            disabled={!!err || busy}
+            onClick={async () => {
+              if (!(await run("warehouse.save", { id: value.id ?? null, name: name.trim(), place: place.trim() }))) return;
               toast("Warehouse saved");
               onClose();
             }}
           >
-            Save
+            {busy ? "Saving…" : "Save"}
           </Button>
         </>
       }
@@ -125,6 +121,7 @@ function WarehouseForm({ value, onClose }: { value: { id?: string; name: string;
 /* ---------- categories & brands ---------- */
 
 type ListKey = "categories" | "brands";
+const ACTION_OF: Record<ListKey, "category" | "brand"> = { categories: "category", brands: "brand" };
 
 export function CategoriesPage() {
   const db = useDB();
@@ -155,24 +152,24 @@ function NamedList({
 }) {
   const [name, setName] = useState("");
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
+  const [run, busy] = useAction();
   const list = db[listKey];
-  const add = (e: React.FormEvent) => {
+  const kind = ACTION_OF[listKey];
+  const add = async (e: React.FormEvent) => {
     e.preventDefault();
     const n = name.trim();
-    if (n.length < 2) return;
+    if (n.length < 2 || busy) return;
     if (list.some((x) => x.name.toLowerCase() === n.toLowerCase())) return toast(`${n} is already there`, "bad");
-    writeDB((d) => {
-      d[listKey].push({ id: uid(), name: n });
-    });
+    if (!(await run(`${kind}.add`, { name: n }))) return;
     setName("");
     toast(`${n} added`);
   };
   return (
     <Card>
       <CardHeader title={title} action={<Badge>{list.length}</Badge>} />
-      <form onSubmit={add} className="flex gap-2 border-b border-line p-4">
-        <Input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} placeholder={placeholder} aria-label={`New ${title.toLowerCase()}`} />
-        <Button type="submit" disabled={name.trim().length < 2} className="h-12">
+      <form onSubmit={(e) => void add(e)} className="flex gap-2 border-b border-line p-4">
+        <Input value={name} onChange={(e) => setName(e.target.value.slice(0, 30))} placeholder={placeholder} aria-label={`New ${title.toLowerCase()}`} />
+        <Button type="submit" disabled={name.trim().length < 2 || busy} className="h-12">
           <Plus className="size-4" aria-hidden /> Add
         </Button>
       </form>
@@ -203,16 +200,8 @@ function NamedList({
           canDelete={usedBy(edit.id) === 0}
           deleteNote={`${usedBy(edit.id)} products use it, so it can't be deleted.`}
           onClose={() => setEdit(null)}
-          onSave={(v) =>
-            writeDB((d) => {
-              d[listKey].find((y) => y.id === edit.id)!.name = v;
-            })
-          }
-          onDelete={() =>
-            writeDB((d) => {
-              d[listKey] = d[listKey].filter((y) => y.id !== edit.id);
-            })
-          }
+          onSave={(v) => run(`${kind}.rename`, { id: edit.id, name: v })}
+          onDelete={() => run(`${kind}.delete`, { id: edit.id })}
         />
       )}
     </Card>
@@ -233,10 +222,21 @@ function RenameModal({
   canDelete: boolean;
   deleteNote: string;
   onClose: () => void;
-  onSave: (v: string) => void;
-  onDelete: () => void;
+  /** Resolve to null when it failed (the error is already shown), so the window stays open. */
+  onSave: (v: string) => Promise<unknown>;
+  onDelete: () => Promise<unknown>;
 }) {
   const [v, setV] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const wrap = async (fn: () => Promise<unknown>, done: string) => {
+    if (busy) return;
+    setBusy(true);
+    const ok = await fn();
+    setBusy(false);
+    if (!ok) return;
+    toast(done);
+    onClose();
+  };
   return (
     <Modal
       open
@@ -244,35 +244,19 @@ function RenameModal({
       title={title}
       footer={
         <>
-          <ConfirmButton
-            variant="danger"
-            className="mr-auto"
-            disabled={!canDelete}
-            onConfirm={() => {
-              onDelete();
-              toast("Deleted");
-              onClose();
-            }}
-          >
+          <ConfirmButton variant="danger" className="mr-auto" disabled={!canDelete || busy} onConfirm={() => void wrap(onDelete, "Deleted")}>
             <Trash2 className="size-4" aria-hidden /> Delete
           </ConfirmButton>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button
-            disabled={v.trim().length < 2}
-            onClick={() => {
-              onSave(v.trim());
-              toast("Saved");
-              onClose();
-            }}
-          >
-            Save
+          <Button disabled={v.trim().length < 2 || busy} onClick={() => void wrap(() => onSave(v.trim()), "Saved")}>
+            {busy ? "Saving…" : "Save"}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
         <Field label="Name">
-          <Input value={v} onChange={(e) => setV(e.target.value.slice(0, 40))} />
+          <Input value={v} onChange={(e) => setV(e.target.value.slice(0, 30))} />
         </Field>
         {!canDelete && <p className="rounded-2xl bg-paper px-4 py-3 text-sm font-semibold text-slate">{deleteNote}</p>}
       </div>
@@ -287,9 +271,11 @@ export function PaymentModesPage() {
   const [name, setName] = useState("");
   const [acc, setAcc] = useState("");
   const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
+  const [run, busy] = useAction();
   if (!db) return null;
   const accounts = db.accounts.filter((a) => a.active);
   const used = (id: string) => db.sales.some((s) => s.paymentModeId === id) || db.returns.some((r) => r.refundModeId === id);
+  const update = (id: string, change: Record<string, unknown>) => void run("paymentMode.update", { id, ...change });
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
       <PageHeader
@@ -298,14 +284,12 @@ export function PaymentModesPage() {
       />
       <Card className="max-w-3xl">
         <form
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             const n = name.trim();
-            if (n.length < 2 || !acc) return;
+            if (n.length < 2 || !acc || busy) return;
             if (db.paymentModes.some((m) => m.name.toLowerCase() === n.toLowerCase())) return toast(`${n} is already there`, "bad");
-            writeDB((d) => {
-              d.paymentModes.push({ id: uid(), name: n, active: true, accountId: acc });
-            });
+            if (!(await run("paymentMode.add", { name: n, accountId: acc }))) return;
             setName("");
             toast(`${n} added`);
           }}
@@ -318,7 +302,7 @@ export function PaymentModesPage() {
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </Select>
-          <Button type="submit" disabled={name.trim().length < 2 || !acc} className="h-12">
+          <Button type="submit" disabled={name.trim().length < 2 || !acc || busy} className="h-12">
             <Plus className="size-4" aria-hidden /> Add
           </Button>
         </form>
@@ -326,26 +310,14 @@ export function PaymentModesPage() {
           {db.paymentModes.map((m) => (
             <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-5">
               <span className="min-w-[8rem] flex-1">
-                <Toggle
-                  checked={m.active}
-                  onChange={(v) =>
-                    writeDB((d) => {
-                      d.paymentModes.find((x) => x.id === m.id)!.active = v;
-                    })
-                  }
-                  label={m.name}
-                  hint={m.active ? "On" : "Off"}
-                />
+                <Toggle checked={m.active} onChange={(v) => update(m.id, { active: v })} label={m.name} hint={m.active ? "On" : "Off"} />
               </span>
               <span className="w-full sm:w-52">
                 <Select
                   value={m.accountId ?? ""}
                   aria-label={`${m.name} pays into`}
-                  onChange={(e) =>
-                    writeDB((d) => {
-                      d.paymentModes.find((x) => x.id === m.id)!.accountId = e.target.value || null;
-                    })
-                  }
+                  disabled={busy}
+                  onChange={(e) => update(m.id, { accountId: e.target.value || null })}
                   className="[&_select]:h-10 [&_select]:text-sm"
                 >
                   <option value="">No account</option>
@@ -369,16 +341,8 @@ export function PaymentModesPage() {
           canDelete={!used(edit.id)}
           deleteNote="It's used in sales records, so it can't be deleted. Turn it off instead."
           onClose={() => setEdit(null)}
-          onSave={(v) =>
-            writeDB((d) => {
-              d.paymentModes.find((x) => x.id === edit.id)!.name = v;
-            })
-          }
-          onDelete={() =>
-            writeDB((d) => {
-              d.paymentModes = d.paymentModes.filter((x) => x.id !== edit.id);
-            })
-          }
+          onSave={(v) => run("paymentMode.update", { id: edit.id, name: v })}
+          onDelete={() => run("paymentMode.delete", { id: edit.id })}
         />
       )}
     </div>

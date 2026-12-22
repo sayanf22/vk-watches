@@ -99,6 +99,25 @@ export function customerSessionId(): string | null {
   return state?.session?.sessionId ?? null;
 }
 
+/* Name and mobile last entered on this device, so next time only the code is typed. */
+const ME_KEY = "vk.gate.me";
+export function rememberDetails(name: string, mobile: string): void {
+  try {
+    localStorage.setItem(ME_KEY, JSON.stringify({ name: name.trim().slice(0, 60), mobile: mobile.replace(/\D/g, "").slice(0, 10) }));
+  } catch {
+    // Private mode or storage full: they type it again next time.
+  }
+}
+export function rememberedDetails(): { name: string; mobile: string } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(ME_KEY) ?? "null") as { name?: unknown; mobile?: unknown } | null;
+    if (!v || typeof v.name !== "string" || typeof v.mobile !== "string") return null;
+    return { name: v.name.slice(0, 60), mobile: v.mobile.replace(/\D/g, "").slice(0, 10) };
+  } catch {
+    return null;
+  }
+}
+
 /* Where to go after entering (a product link opened before signing in). */
 const NEXT_KEY = "vk.next";
 export function rememberNext(path: string): void {

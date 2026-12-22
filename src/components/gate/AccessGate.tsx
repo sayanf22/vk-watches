@@ -10,6 +10,8 @@ import {
   isValidMobile,
   normaliseCode,
   readGateNotice,
+  rememberDetails,
+  rememberedDetails,
   serverSessionSnapshot,
   sessionSnapshot,
   subscribeSession,
@@ -55,8 +57,15 @@ export function AccessGate() {
     if (notice) clearGateNotice();
     const res = await checkAccessCode(c);
     setBusy(false);
-    if (res.ok) setStep("details");
-    else if (res.reason === "locked") setError(`Too many tries. Please wait ${res.retryInSeconds ?? 60} seconds.`);
+    if (res.ok) {
+      // Same device as last time: fill in the name and number they used (they can still change them).
+      const saved = rememberedDetails();
+      if (saved) {
+        if (!name) setName(saved.name);
+        if (!mobile) setMobile(saved.mobile);
+      }
+      setStep("details");
+    } else if (res.reason === "locked") setError(`Too many tries. Please wait ${res.retryInSeconds ?? 60} seconds.`);
     else setError("That code didn't work. Check it and try again.");
   }
 
@@ -73,6 +82,7 @@ export function AccessGate() {
       if (res.error.includes("code")) setStep("code");
       return;
     }
+    rememberDetails(name, mobile);
     setName(res.name);
     setStep("in");
     setTimeout(() => router.push(takeNext()), 900);

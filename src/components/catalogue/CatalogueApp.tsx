@@ -9,6 +9,7 @@ import {
   customerSessionId,
   endCustomerSession,
   readGateNotice,
+  refreshCustomerSession,
   rememberNext,
   serverSessionSnapshot,
   sessionSnapshot,
@@ -16,10 +17,9 @@ import {
   subscribeSession,
 } from "@/lib/access";
 import { useAdminSession } from "@/lib/admin/auth";
-import { housekeep, useDB } from "@/lib/admin/db";
-import { applyFilters, buildCatalogue, EMPTY_FILTERS, SORTS, type Filters, type SortKey } from "@/lib/catalogue";
+import { applyFilters, EMPTY_FILTERS, SORTS, useCatalogue, type Filters, type SortKey } from "@/lib/catalogue";
 import { MAX_LIST, useList } from "@/lib/list";
-import type { Catalogue, CatalogueProduct, CustomerSession } from "@/lib/types";
+import type { CatalogueProduct, CustomerSession } from "@/lib/types";
 import { Monogram, Wordmark } from "@/components/brand/Logo";
 import { SiteFooter } from "@/components/SiteFooter";
 import { HowItWorksDialog } from "./HowItWorks";
@@ -39,9 +39,8 @@ export function CatalogueApp() {
   const preview = !session && !!admin;
   const viewer = session ? session.name : admin ? admin.name : null;
 
-  const db = useDB();
-  // Rebuilt whenever the data changes, so "Sold out" and prices update live.
-  const catalogue = useMemo<Catalogue | null>(() => (db && viewer ? buildCatalogue(preview) : null), [db, viewer, preview]);
+  // Built on the server for this viewer's price type; polled every 60 s so "Sold out" and prices stay current.
+  const { catalogue, expiresAt, ended } = useCatalogue(session ? "customer" : admin ? "preview" : null);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   // ?p=CODE opens that watch (links shared on WhatsApp). Next.js keeps this in sync with pushState.
   const openCode = useSearchParams().get("p");
@@ -69,7 +68,8 @@ export function CatalogueApp() {
   const sheetRef = useRef<HTMLDialogElement>(null);
 
   const owner = session ? customerSessionId() : admin ? `admin-${admin.sessionId}` : null;
-  const list = useList(owner);
+  // Customers' lists are saved on the server per mobile number; the admin preview keeps its list in this browser.
+  const list = useList(owner, !!session);
 
   // Nobody signed in (never entered a code, logged out by self or admin, or time ran out): back to the access page.
   useEffect(() => {
@@ -83,10 +83,14 @@ export function CatalogueApp() {
     router.replace("/");
   }, [raw, admin, router]);
 
+  // The server says this visit is over (logged out by VK Watches, or time ran out): reload the session,
+  // which sends the page back to the access screen with the right notice.
   useEffect(() => {
-    const id = setInterval(housekeep, 5000);
-    return () => clearInterval(id);
-  }, []);
+    if (ended === undefined || !session) return;
+    if (ended === "admin") setGateNotice("removed");
+    else if (ended === "expired") setGateNotice("expired");
+    void refreshCustomerSession();
+  }, [ended, session]);
 
   useEffect(() => {
     if (!toastMsg) return;
@@ -188,7 +192,7 @@ export function CatalogueApp() {
           <Monogram className="w-10 sm:hidden" />
           <Wordmark className="hidden w-44 sm:block" />
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {session && <SessionTimer expiresAt={session.expiresAt} onExpire={expire} />}
+            {session && <SessionTimer expiresAt={expiresAt ?? session.expiresAt} onExpire={expire} />}
             <button
               type="button"
               onClick={() => setHelpOpen(true)}

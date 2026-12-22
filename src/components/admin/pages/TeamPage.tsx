@@ -2,8 +2,12 @@
 
 import { useState } from "react";
 import { KeyRound, LogOut, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { endSessions, fmtAgo, isLive, uid, useDB, writeDB, type TeamMember } from "@/lib/admin/db";
+import { useAction } from "@/lib/admin/api";
+import { fmtAgo, isLive, useDB, type TeamMember } from "@/lib/admin/db";
 import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, Modal, PageHeader, Segments, Toggle, toast } from "../ui";
+
+/** Same rule as the server (src/server/validate.ts login()). */
+const LOGIN = /^[a-z0-9][a-z0-9._@+-]{2,63}$/;
 
 const makePassword = () => {
   const abc = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -14,6 +18,7 @@ export function TeamPage() {
   const db = useDB();
   const [editing, setEditing] = useState<TeamMember | "new" | null>(null);
   const [resetFor, setResetFor] = useState<TeamMember | null>(null);
+  const [run, busy] = useAction();
   if (!db) return null;
 
   return (
@@ -46,7 +51,7 @@ export function TeamPage() {
                       {!m.active ? <Badge tone="bad">Turned off</Badge> : online ? <Badge tone="ok">Online</Badge> : null}
                     </span>
                     <span className="mt-0.5 block text-sm font-semibold text-slate">
-                      Login ID: {m.username} · {m.lastLoginAt ? `last in ${fmtAgo(m.lastLoginAt)}` : "never signed in"}
+                      Login: {m.login} · {m.lastLoginAt ? `last in ${fmtAgo(m.lastLoginAt)}` : "never signed in"}
                     </span>
                   </span>
                   <span className="flex flex-wrap gap-2">
@@ -54,9 +59,9 @@ export function TeamPage() {
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => {
-                          endSessions((s) => s.memberId === m.id);
-                          toast(`${m.name} logged out`);
+                        disabled={busy}
+                        onClick={async () => {
+                          if (await run("sessions.endMember", { userId: m.id })) toast(`${m.name} logged out`);
                         }}
                       >
                         <LogOut className="size-4" aria-hidden /> Log out
@@ -84,34 +89,34 @@ export function TeamPage() {
 function MemberForm({ member, onClose }: { member: TeamMember | null; onClose: () => void }) {
   const db = useDB();
   const [name, setName] = useState(member?.name ?? "");
-  const [username, setUsername] = useState(member?.username ?? "");
+  const [login, setLogin] = useState(member?.login ?? "");
   const [role, setRole] = useState<TeamMember["role"]>(member?.role ?? "staff");
   const [password, setPassword] = useState(() => (member ? "" : makePassword()));
   const [active, setActive] = useState(member?.active ?? true);
   const [tried, setTried] = useState(false);
+  const [run, busy] = useAction();
   if (!db) return null;
 
-  const taken = db.team.some((t) => t.id !== member?.id && t.username.toLowerCase() === username.toLowerCase());
+  const taken = db.team.some((t) => t.id !== member?.id && t.login === login);
   const errs = {
     name: name.trim().length < 2 ? "Enter a name." : null,
-    username: !/^[a-z0-9._-]{3,20}$/.test(username) ? "3 to 20 small letters or numbers, no spaces." : taken ? "This login ID is taken." : null,
+    login: !LOGIN.test(login)
+      ? "3 to 64 small letters, numbers or . _ @ + -, starting with a letter or number. No spaces."
+      : taken
+        ? "This login ID is taken."
+        : null,
     password: !member && password.length < 8 ? "At least 8 characters." : null,
   };
-  const ok = !errs.name && !errs.username && !errs.password;
+  const ok = !errs.name && !errs.login && !errs.password;
 
-  const save = () => {
+  const save = async () => {
     setTried(true);
-    if (!ok) return;
-    writeDB((d) => {
-      if (member) {
-        const m = d.team.find((t) => t.id === member.id)!;
-        Object.assign(m, { name: name.trim(), username, role, active });
-      } else {
-        d.team.push({ id: uid(), name: name.trim(), username, role, password, active, createdAt: Date.now(), lastLoginAt: null });
-      }
-    });
-    if (member && !active) endSessions((s) => s.memberId === member.id);
-    toast(member ? "Login updated" : `Login made. Share ID "${username}" and the password with ${name.trim()}.`);
+    if (!ok || busy) return;
+    const r = member
+      ? await run("team.update", { id: member.id, name: name.trim(), login, role, active })
+      : await run("team.create", { name: name.trim(), login, role, password });
+    if (!r) return;
+    toast(member ? "Login updated" : `Login made. Share "${login}" and the password with ${name.trim()}.`);
     onClose();
   };
 
@@ -126,11 +131,9 @@ function MemberForm({ member, onClose }: { member: TeamMember | null; onClose: (
             <ConfirmButton
               variant="danger"
               className="mr-auto"
-              onConfirm={() => {
-                endSessions((s) => s.memberId === member.id);
-                writeDB((d) => {
-                  d.team = d.team.filter((t) => t.id !== member.id);
-                });
+              disabled={busy}
+              onConfirm={async () => {
+                if (!(await run("team.delete", { id: member.id }))) return;
                 toast("Login deleted");
                 onClose();
               }}
@@ -139,7 +142,7 @@ function MemberForm({ member, onClose }: { member: TeamMember | null; onClose: (
             </ConfirmButton>
           )}
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={save}>{member ? "Save" : "Add login"}</Button>
+          <Button onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : member ? "Save" : "Add login"}</Button>
         </>
       }
     >
@@ -157,11 +160,13 @@ function MemberForm({ member, onClose }: { member: TeamMember | null; onClose: (
         <Field label="Name" error={tried ? errs.name : null}>
           <Input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} placeholder="e.g. Ravi" />
         </Field>
-        <Field label="Login ID" error={tried ? errs.username : null} hint="They type this to sign in.">
+        <Field label="Email or login ID" error={tried ? errs.login : null} hint="They type this to sign in. An email address works best, e.g. ravi@gmail.com.">
           <Input
-            value={username}
-            onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, "").slice(0, 20))}
-            placeholder="e.g. ravi"
+            value={login}
+            onChange={(e) => setLogin(e.target.value.toLowerCase().replace(/\s/g, "").slice(0, 64))}
+            placeholder="e.g. ravi@gmail.com"
+            inputMode="email"
+            autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
           />
@@ -185,6 +190,7 @@ function MemberForm({ member, onClose }: { member: TeamMember | null; onClose: (
 function ResetPassword({ member, onClose }: { member: TeamMember; onClose: () => void }) {
   const [password, setPassword] = useState(makePassword);
   const [logout, setLogout] = useState(true);
+  const [run, busy] = useAction();
   const err = password.length < 8 ? "At least 8 characters." : null;
   return (
     <Modal
@@ -195,17 +201,14 @@ function ResetPassword({ member, onClose }: { member: TeamMember; onClose: () =>
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button
-            disabled={!!err}
-            onClick={() => {
-              writeDB((d) => {
-                d.team.find((t) => t.id === member.id)!.password = password;
-              });
-              if (logout) endSessions((s) => s.memberId === member.id);
+            disabled={!!err || busy}
+            onClick={async () => {
+              if (!(await run("team.password", { id: member.id, password, logout }))) return;
               toast("Password changed");
               onClose();
             }}
           >
-            Save password
+            {busy ? "Saving…" : "Save password"}
           </Button>
         </>
       }

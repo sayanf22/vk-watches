@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Minus, Plus, ShoppingBag, Trash2, Undo2, UsersRound } from "lucide-react";
 import { byLine, useAdminSession } from "@/lib/admin/auth";
 import {
+  allocate,
   fmtDateTime,
   lineTotal,
   nameOf,
@@ -61,20 +62,6 @@ const RANGES: { value: Range; label: string }[] = [
   { value: "30", label: "30 days" },
   { value: "all", label: "All" },
 ];
-
-/** Take units from the warehouses holding the most stock first. null if there isn't enough. */
-function allocate(p: Product, qty: number): { warehouseId: string; qty: number }[] | null {
-  const wh = Object.entries(p.stock).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
-  const out: { warehouseId: string; qty: number }[] = [];
-  let left = qty;
-  for (const [id, n] of wh) {
-    if (left <= 0) break;
-    const take = Math.min(n, left);
-    out.push({ warehouseId: id, qty: take });
-    left -= take;
-  }
-  return left > 0 ? null : out;
-}
 
 export function PaymentBadge({ s }: { s: Pick<Sale, "paymentStatus"> }) {
   return s.paymentStatus === "paid" ? <Badge tone="ok">Paid</Badge> : <Badge tone="warn">Not paid</Badge>;

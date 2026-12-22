@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CircleHelp, Eye, KeyRound, LogOut, Menu, MoreHorizontal, X } from "lucide-react";
 import { signOut, useAdminSession, type AdminSession } from "@/lib/admin/auth";
-import { housekeep, ROLE_LABEL } from "@/lib/admin/db";
+import { resetStore, ROLE_LABEL, startSync } from "@/lib/admin/db";
 import { Wordmark } from "@/components/brand/Logo";
 import { ADMIN_BASE, BOTTOM, canOpen, NAV, NAV_GROUPS, navFor, type NavItem } from "./nav";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
@@ -18,15 +18,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const session = useAdminSession();
 
   useEffect(() => {
-    if (session === null) router.replace(ADMIN_BASE);
+    if (session !== null) return;
+    resetStore();
+    router.replace(ADMIN_BASE);
   }, [session, router]);
 
-  // End 2-hour customer sessions and post due repeating money entries while the panel is open.
+  // Keep the panel data in sync with D1 while this login is signed in.
+  const sessionId = session?.sessionId;
   useEffect(() => {
-    housekeep();
-    const id = setInterval(housekeep, 1000);
-    return () => clearInterval(id);
-  }, []);
+    if (!sessionId) return;
+    return startSync(sessionId);
+  }, [sessionId]);
 
   if (!session) return <div className="min-h-dvh bg-paper" />;
   return (

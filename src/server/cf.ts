@@ -54,6 +54,7 @@ export interface Env {
   MEDIA: D1Database;
   LOGIN_LIMIT?: RateLimit;
   ACCESS_LIMIT?: RateLimit;
+  LIST_LIMIT?: RateLimit;
   /** Worker secret mixed into every password hash. */
   PASSWORD_PEPPER?: string;
   /** Worker secret used once, for the Super Admin's first sign-in. */

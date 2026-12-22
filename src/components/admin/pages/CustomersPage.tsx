@@ -5,7 +5,8 @@ import { Building2, CalendarClock, Pencil, Phone, Plus, Repeat2, ShoppingBag, Tr
 import { useAdminSession } from "@/lib/admin/auth";
 import { customerStats, type CustomerStats } from "@/lib/admin/customers";
 import { bounds } from "@/lib/admin/money";
-import { fmtAgo, fmtDate, fmtDateTime, isLive, nameOf, useDB, writeDB, type Customer } from "@/lib/admin/db";
+import { act } from "@/lib/admin/api";
+import { fmtAgo, fmtDate, fmtDateTime, isLive, nameOf, useDB, type Customer } from "@/lib/admin/db";
 import { formatPrice } from "@/lib/catalogue";
 import { formatPhone, telHref } from "@/lib/settings";
 import type { CustomerType } from "@/lib/types";
@@ -127,7 +128,7 @@ export function CustomersPage() {
         )}
       </Card>
 
-      {adding && <CustomerForm customer={null} onClose={() => setAdding(false)} onSaved={(c) => setOpenId(c.id)} />}
+      {adding && <CustomerForm customer={null} onClose={() => setAdding(false)} onSaved={(id) => setOpenId(id)} />}
       {open && !sale && (
         <CustomerDetail
           key={open.id}
@@ -299,10 +300,13 @@ function CustomerDetail({
         confirmLabel="Yes, delete"
         tone="danger"
         onClose={() => setDel(false)}
-        onConfirm={() => {
-          writeDB((d) => {
-            d.customers = d.customers.filter((c) => c.id !== customer.id);
-          });
+        onConfirm={async () => {
+          try {
+            await act("customer.delete", { id: customer.id });
+          } catch (e) {
+            toast(e instanceof Error ? e.message : "Something went wrong. Please try again.", "bad");
+            return false;
+          }
           toast("Customer deleted");
           onClose();
         }}

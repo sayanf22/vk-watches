@@ -12,9 +12,9 @@
  *    from Sales / Returns, never edited here.
  *  - A recurring transaction posts at most once per due date (occurrence key).
  *
- * Type-only imports from ./db keep this file free of a runtime import cycle.
+ * Type-only imports from ./model keep this file free of React and of a runtime import cycle.
  */
-import type { Account, DB, GoodsReturn, MoneyCategory, Recurring, Repeat, Sale, Txn } from "./db";
+import type { Account, DB, GoodsReturn, MoneyCategory, Recurring, Repeat, Sale, Txn } from "./model";
 
 const DAY = 86_400_000;
 const uid = () => crypto.randomUUID().slice(0, 13);

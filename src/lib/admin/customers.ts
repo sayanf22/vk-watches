@@ -7,7 +7,7 @@
  */
 import { digits10 } from "../settings";
 import type { CustomerType } from "../types";
-import type { Customer, CustomerKind, DB, LineItem, Sale } from "./db";
+import type { Customer, CustomerKind, DB, LineItem, Sale } from "./model";
 import { saleNet, saleTotal, returnedValue } from "./money";
 
 const DAY = 86_400_000;

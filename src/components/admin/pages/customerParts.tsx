@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { Building2, Check, Plus, UserRound, X } from "lucide-react";
-import { addCustomer, findByMobile, isValidMobile } from "@/lib/admin/customers";
-import { TYPE_LABEL, useDB, writeDB, type Customer, type CustomerKind } from "@/lib/admin/db";
+import { act, ApiError } from "@/lib/admin/api";
+import { findByMobile, isValidMobile } from "@/lib/admin/customers";
+import { TYPE_LABEL, useDB, type Customer, type CustomerKind } from "@/lib/admin/db";
 import { digits10, formatPhone } from "@/lib/settings";
 import type { CustomerType } from "@/lib/types";
 import { Badge, Button, Field, Input, Modal, SearchBox, Segments, Textarea, toast } from "../ui";
@@ -23,7 +24,8 @@ export function CustomerForm({
 }: {
   customer: Customer | null;
   onClose: () => void;
-  onSaved?: (c: Customer) => void;
+  /** Called with the saved customer's id (or the existing customer who already has this number). */
+  onSaved?: (id: string) => void;
   defaultName?: string;
 }) {
   const db = useDB()!;
@@ -34,6 +36,7 @@ export function CustomerForm({
   const [type, setType] = useState<CustomerType>(customer?.type ?? "regular");
   const [notes, setNotes] = useState(customer?.notes ?? "");
   const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const clash = useMemo(() => {
     const m = digits10(mobile);
@@ -47,27 +50,34 @@ export function CustomerForm({
   };
   const ok = !errs.name && !errs.business && !errs.mobile;
 
-  const save = () => {
+  const save = async () => {
     setTried(true);
-    if (!ok) return;
-    let saved: Customer | null = null;
-    if (customer) {
-      writeDB((d) => {
-        const c = d.customers.find((x) => x.id === customer.id)!;
-        Object.assign(c, { name: name.trim(), mobile: digits10(mobile), type, kind, businessName: kind === "business" ? business.trim() : "", notes: notes.trim() });
-        saved = c;
-      });
-    } else {
-      writeDB((d) => {
-        const r = addCustomer(d, { name, mobile, type, kind, businessName: business, notes }, Date.now());
-        if (r.ok) saved = r.customer;
-        else return false;
-      });
+    if (!ok || busy) return;
+    const input = {
+      name: name.trim(), mobile: digits10(mobile), type, kind,
+      businessName: kind === "business" ? business.trim() : "", notes: notes.trim(),
+    };
+    setBusy(true);
+    try {
+      const r = customer
+        ? await act<{ id: string }>("customer.update", { id: customer.id, ...input })
+        : await act<{ id: string }>("customer.add", input);
+      toast(customer ? "Customer saved" : `${name.trim()} added`);
+      onSaved?.(r.id);
+      onClose();
+    } catch (e) {
+      const existingId = e instanceof ApiError && typeof e.body.existingId === "string" ? e.body.existingId : null;
+      // Someone already has this number (added meanwhile): use that customer, as when the number is typed.
+      if (existingId && !customer) {
+        toast(e instanceof Error ? e.message : "This number is already saved.", "bad");
+        onSaved?.(existingId);
+        onClose();
+        return;
+      }
+      toast(e instanceof Error ? e.message : "Something went wrong. Please try again.", "bad");
+    } finally {
+      setBusy(false);
     }
-    if (!saved) return;
-    toast(customer ? "Customer saved" : `${name.trim()} added`);
-    onSaved?.(saved);
-    onClose();
   };
 
   return (
@@ -78,7 +88,7 @@ export function CustomerForm({
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={save}>{customer ? "Save" : "Add customer"}</Button>
+          <Button onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : customer ? "Save" : "Add customer"}</Button>
         </>
       }
     >
@@ -103,7 +113,7 @@ export function CustomerForm({
           <Input value={mobile} onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))} inputMode="numeric" placeholder="10-digit number" />
         </Field>
         {clash && !customer && (
-          <Button variant="secondary" onClick={() => { onSaved?.(clash); onClose(); }}>
+          <Button variant="secondary" onClick={() => { onSaved?.(clash.id); onClose(); }}>
             <Check className="size-4" aria-hidden /> Use {clash.name} instead
           </Button>
         )}
@@ -202,7 +212,7 @@ export function CustomerPicker({ value, onChange }: { value: string | null; onCh
           customer={null}
           defaultName={/\d/.test(q) ? "" : q}
           onClose={() => setAdding(false)}
-          onSaved={(c) => onChange(c.id)}
+          onSaved={(id) => onChange(id)}
         />
       )}
     </div>

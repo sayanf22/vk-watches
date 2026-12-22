@@ -29,9 +29,11 @@
     }
   ],
   // Sign-in and access-code tries per IP. D1 counters in src/server/limits.ts are the real lockout.
+  // LIST_LIMIT: "My list" saves per customer visit.
   "ratelimits": [
     { "name": "LOGIN_LIMIT", "namespace_id": "41001", "simple": { "limit": 20, "period": 60 } },
-    { "name": "ACCESS_LIMIT", "namespace_id": "41002", "simple": { "limit": 30, "period": 60 } }
+    { "name": "ACCESS_LIMIT", "namespace_id": "41002", "simple": { "limit": 30, "period": 60 } },
+    { "name": "LIST_LIMIT", "namespace_id": "41003", "simple": { "limit": 60, "period": 60 } }
   ],
   // Ends 2-hour customer sessions (and later posts repeating money entries). Runs in UTC.
   "triggers": { "crons": ["*/15 * * * *"] },
