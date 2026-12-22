@@ -93,9 +93,11 @@ const SECURITY_HEADERS: [string, string][] = [
   ["Content-Security-Policy", CSP],
 ];
 
-export function withSecurityHeaders(res: Response, opts: { noStore: boolean }): Response {
+/** `noStore` sets `private, no-store`; otherwise `cache`, when given, replaces the response's Cache-Control. */
+export function withSecurityHeaders(res: Response, opts: { noStore: boolean; cache?: string }): Response {
   const out = new Response(res.body, res);
   for (const [k, v] of SECURITY_HEADERS) out.headers.set(k, v);
   if (opts.noStore) out.headers.set("Cache-Control", "private, no-store");
+  else if (opts.cache) out.headers.set("Cache-Control", opts.cache);
   return out;
 }

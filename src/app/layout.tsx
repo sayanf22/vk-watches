@@ -19,6 +19,8 @@ export const metadata: Metadata = {
   description: "Private catalogue for VK Watches customers.",
   // The catalogue is private: keep every page out of search engines.
   robots: { index: false, follow: false },
+  // Plain files in public/, served as static assets without running the Worker.
+  icons: { icon: "/icon.png", apple: "/apple-icon.png" },
 };
 
 export const viewport: Viewport = {

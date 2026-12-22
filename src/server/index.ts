@@ -1,9 +1,13 @@
 /**
  * Worker request handling (called from worker/entry.js).
  *  - /api/*        answered here, never loads the Next.js server
- *  - /vk-admin/*   plain 404 unless the request has a live admin session (the login page /vk-admin is open)
- *  - everything else goes to the Next.js app (OpenNext)
- * Every response gets the security headers; API and admin pages are never cached.
+ *  - pages         only the paths in pages.json; any other path gets the plain 404 from here,
+ *                  and a page path with a trailing slash is redirected (308) to the path without it
+ *  - /vk-admin/<page>  plain 404 unless the request has a live admin session (the login page /vk-admin is open)
+ *  - pages go to OpenNext, whose cache interception answers HTML, RSC and segment prefetches from the
+ *    prerendered cache in static assets, so the Next.js server is not loaded (open-next.config.ts)
+ * Every response gets the security headers; API and admin pages are never cached, and the open pages
+ * are `private, no-cache` (no shared caches).
  */
 import type { Ctx, Env, NextHandler, Scheduled } from "./cf";
 import { handleScheduled as runCron } from "./cron";
@@ -16,6 +20,7 @@ import { listRoutes } from "./routes/list";
 import { MEDIA_PATH, mediaRoutes, serveMedia } from "./routes/media";
 import { publicRoutes } from "./routes/public";
 import { syncRoutes } from "./routes/sync";
+import { PAGES } from "./pages";
 import { getAdmin } from "./session";
 import { friendlyDbError } from "./tx";
 
@@ -37,10 +42,15 @@ const PATHS = new Set(Object.keys(ROUTES).map((k) => k.slice(k.indexOf(" ") + 1)
 /** API paths that may be cached by the browser (they set their own Cache-Control). */
 const CACHEABLE = new Set(["/api/public/settings"]);
 
+/** The one 404 page: unknown paths, and admin pages without a session. Served here, never by Next.js. */
 const NOT_FOUND_HTML =
-  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found</title></head>' +
-  '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#161616;color:#F5F5F5;font-family:system-ui,sans-serif">' +
-  '<p style="font-size:18px;font-weight:600">404 · This page could not be found.</p></body></html>';
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<meta name="robots" content="noindex"><title>Page not found - VK Watches</title></head>' +
+  '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:#161616;color:#F5F5F5;font-family:system-ui,-apple-system,Segoe UI,sans-serif;text-align:center">' +
+  '<main><h1 style="margin:0;font-size:24px;font-weight:700">Page not found</h1>' +
+  '<p style="margin:12px 0 24px;font-size:16px;font-weight:400;color:#B9BDC7">Check the link, or go to the start page.</p>' +
+  '<a href="/" style="display:inline-block;padding:12px 22px;border-radius:12px;background:#6FA8FF;color:#161616;font-size:15px;font-weight:600;text-decoration:none">Go to the start page</a>' +
+  "</main></body></html>";
 
 function notFoundPage(): Response {
   return new Response(NOT_FOUND_HTML, { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
@@ -78,12 +88,23 @@ export async function handleFetch(req: Request, env: Env, ctx: Ctx, next: NextHa
     const cacheable = CACHEABLE.has(path) || (MEDIA_PATH.test(path) && (res.status === 200 || res.status === 304));
     return withSecurityHeaders(res, { noStore: !cacheable });
   }
-  if (path.startsWith("/vk-admin/") && path !== "/vk-admin/") {
+  // Pages. Static files (public/, /_next/static/) never reach the Worker: static assets serve them first.
+  if (path.length > 1 && path.endsWith("/") && PAGES.has(path.slice(0, -1))) {
+    const url = new URL(req.url);
+    return withSecurityHeaders(Response.redirect(new URL(path.slice(0, -1) + url.search, url).toString(), 308), { noStore: true });
+  }
+  if (!PAGES.has(path)) return withSecurityHeaders(notFoundPage(), { noStore: true });
+  // Every page is prerendered and the app has no server actions: only GET and HEAD make sense.
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    return withSecurityHeaders(new Response("Method not allowed.", { status: 405, headers: { allow: "GET, HEAD" } }), { noStore: true });
+  }
+  if (path.startsWith("/vk-admin/")) {
     const admin = await getAdmin(env, req);
     const res = admin ? await next.fetch(req, env, ctx) : notFoundPage();
     return withSecurityHeaders(res, { noStore: true });
   }
-  return withSecurityHeaders(await next.fetch(req, env, ctx), { noStore: false });
+  // Open pages (/, /catalogue, /vk-admin): no shared caching; browsers check again after a deploy.
+  return withSecurityHeaders(await next.fetch(req, env, ctx), { noStore: false, cache: "private, no-cache" });
 }
 
 export async function handleScheduled(c: Scheduled, env: Env): Promise<void> {
