@@ -10,8 +10,15 @@ const MIN = 60_000;
 
 /** Lockout rules. key prefix -> failures allowed in window -> lock length. */
 export const LOCKS = {
+  /** One login from one IP (IPv6: /64). Short lock, so a typo-prone owner isn't kept out long. */
   login: { max: 5, windowMs: 15 * MIN, lockMs: 5 * MIN },
+  /** One IP trying many logins (spraying one password over many IDs). */
   loginIp: { max: 20, windowMs: 15 * MIN, lockMs: 15 * MIN },
+  /**
+   * One login from all IPs together: caps distributed guessing at under 30 per hour (about 700 a
+   * day at most). Browsers with that login's device cookie are not stopped by this lock (routes/auth.ts).
+   */
+  loginAll: { max: 30, windowMs: 60 * MIN, lockMs: 60 * MIN },
   code: { max: 5, windowMs: 15 * MIN, lockMs: MIN },
   codeHour: { max: 20, windowMs: 60 * MIN, lockMs: 15 * MIN },
   /** Successful customer entries per IP (each writes several rows), with or without the rate-limit binding. */

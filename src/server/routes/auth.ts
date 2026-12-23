@@ -5,7 +5,19 @@
 import { audit } from "../audit";
 import type { Env } from "../cf";
 import { DUMMY_HASH, hashPassword, hmacSha256, sameBytes, verifyPassword } from "../crypto";
-import { ADMIN_COOKIE, ApiError, clearCookie, clientIp, clientKey, json, readJson, setCookie } from "../http";
+import {
+  ADMIN_COOKIE,
+  ApiError,
+  clearCookie,
+  clientIp,
+  clientKey,
+  DEVICE_COOKIE,
+  json,
+  parseCookies,
+  readJson,
+  setCookie,
+  setDeviceCookie,
+} from "../http";
 import { check, fail, LOCKS, rate } from "../limits";
 import { createSession, endSession, getAdmin, type AdminCtx, type AdminRole } from "../session";
 import { Tx, VER } from "../tx";
@@ -65,20 +77,30 @@ async function login(req: Request, env: Env): Promise<Response> {
   // alone would let anyone keep it locked. The per-IP lock still caps guesses from one place.
   const kLogin = `login:${loginId}|${k}`;
   const kIp = `login-ip:${k}`;
+  // Across all IPs: caps online guessing against one login however many addresses are used.
+  // A browser holding this login's device cookie (signed in here before) is not stopped by it,
+  // so an attacker can't keep the real owner out; the two locks above still apply to it.
+  const kAll = `login-all:${loginId}`;
 
   if (!(await rate(env.LOGIN_LIMIT, k))) throw tooMany(60);
-  const locked = await check(env.DB, [kLogin, kIp], now);
-  if (locked) throw tooMany(locked);
-
   const user = await env.DB.prepare("SELECT id, role, name, login, pass_hash, active FROM users WHERE login = ?1")
     .bind(loginId)
     .first<UserRow>();
+  const trusted = !!user && (await deviceUser(env, req, now)) === user.id;
+  const locked = await check(env.DB, trusted ? [kLogin, kIp] : [kLogin, kIp, kAll], now);
+  if (locked) throw tooMany(locked);
+
   const res = await checkPassword(env, user, password);
 
   if (!res.ok) {
-    const [a, b] = await Promise.all([fail(env.DB, kLogin, LOCKS.login, now), fail(env.DB, kIp, LOCKS.loginIp, now)]);
+    // Every wrong guess counts towards the cross-IP cap, also from a trusted browser.
+    const [a, b, c] = await Promise.all([
+      fail(env.DB, kLogin, LOCKS.login, now),
+      fail(env.DB, kIp, LOCKS.loginIp, now),
+      fail(env.DB, kAll, LOCKS.loginAll, now),
+    ]);
     await audit(env.DB, { actor: user ? { userId: user.id, byLine: "" } : null, action: "login.fail", target: loginId, ip });
-    const wait = Math.max(a ?? 0, b ?? 0);
+    const wait = Math.max(a ?? 0, b ?? 0, trusted ? 0 : (c ?? 0));
     if (wait) throw tooMany(wait);
     throw new ApiError(401, WRONG);
   }
@@ -94,11 +116,40 @@ async function login(req: Request, env: Env): Promise<Response> {
   tx.audit({ userId: u.id, byLine }, "login", u.id, res.rehash ? { first: true } : undefined, ip);
   await tx.run();
 
-  return json(
-    meOf({ sessionId: s.id, role: u.role, name: u.name, userId: u.id, login: u.login, byLine }),
-    200,
-    { "set-cookie": setCookie(ADMIN_COOKIE, s.token) },
-  );
+  // kAll is not cleared here: its window runs out on its own, so a sign-in can't reset the cap.
+  const headers = new Headers();
+  headers.append("set-cookie", setCookie(ADMIN_COOKIE, s.token));
+  headers.append("set-cookie", setDeviceCookie(await deviceToken(env, u.id, now + DEVICE_MS), DEVICE_MS / 1000));
+  return json(meOf({ sessionId: s.id, role: u.role, name: u.name, userId: u.id, login: u.login, byLine }), 200, headers);
+}
+
+/* ---------- device cookie ---------- */
+
+/** How long a browser stays trusted for its login after a successful sign-in (renewed on every sign-in). */
+const DEVICE_MS = 180 * 24 * 60 * 60 * 1000;
+
+const b64url = (bytes: Uint8Array) => {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+
+/** `<userId>.<expiresMs>.<base64url HMAC-SHA256(pepper, "device|<userId>|<expiresMs>")>` */
+async function deviceToken(env: Env, userId: string, expiresAt: number): Promise<string> {
+  const sig = await hmacSha256(pepperOf(env), `device|${userId}|${expiresAt}`);
+  return `${userId}.${expiresAt}.${b64url(sig)}`;
+}
+
+/** The user id of a valid, unexpired device cookie on this request, or null (missing, malformed, forged, expired). */
+async function deviceUser(env: Env, req: Request, now: number): Promise<string | null> {
+  const raw = parseCookies(req)[DEVICE_COOKIE];
+  const m = raw ? /^([A-Za-z0-9_-]{1,64})\.(\d{1,15})\.([A-Za-z0-9_-]{43})$/.exec(raw) : null;
+  if (!m) return null;
+  const expiresAt = Number(m[2]);
+  if (!(expiresAt > now)) return null;
+  const want = await deviceToken(env, m[1], expiresAt);
+  const enc = new TextEncoder();
+  return sameBytes(enc.encode(want), enc.encode(raw!)) ? m[1] : null;
 }
 
 async function logout(req: Request, env: Env): Promise<Response> {

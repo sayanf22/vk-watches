@@ -45,6 +45,17 @@ export function setCookie(name: typeof ADMIN_COOKIE | typeof CUSTOMER_COOKIE, va
   return `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax`;
 }
 
+/**
+ * Device cookie: marks a browser that has signed in to a login before (signed, see routes/auth.ts).
+ * It is not a session and grants nothing on its own; it only lets that browser past the
+ * cross-IP sign-in cap. Kept on logout.
+ */
+export const DEVICE_COOKIE = "__Host-vk_d";
+
+export function setDeviceCookie(value: string, maxAgeSec: number): string {
+  return `${DEVICE_COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(maxAgeSec)}`;
+}
+
 export function clearCookie(name: typeof ADMIN_COOKIE | typeof CUSTOMER_COOKIE): string {
   return `${name}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`;
 }

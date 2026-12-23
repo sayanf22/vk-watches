@@ -84,7 +84,8 @@ def d1(sql, db="vk-watches-db"):
         os.path.join(ROOT, "scripts", "wrangler-local.ps1"),
         "d1", "execute", db, "--local", "--json", "--command", sql,
     ]
-    out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    # A stuck local Wrangler call fails the step instead of hanging the whole run.
+    out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
     text = out.stdout
     start = text.find("[")
     if out.returncode != 0 or start < 0:

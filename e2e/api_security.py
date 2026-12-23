@@ -6,9 +6,10 @@ Needs a FRESH local database (the first Super Admin sign-in uses SUPER_ADMIN_INI
     python e2e/api_security.py https://localhost:8787
 """
 import ipaddress
+import json
 import time
 
-from lib import BASE, api, browser, context, d1, dev_var, finish, ok, request_context, sync_playwright
+from lib import BASE, Res, api, browser, context, d1, dev_var, finish, ok, request_context, sync_playwright
 
 SUPER = "vkwatches8@gmail.com"
 INITIAL = dev_var("SUPER_ADMIN_INITIAL_PASSWORD")
@@ -31,6 +32,17 @@ def limit_key(ip):
     if a.ipv4_mapped:
         return str(a.ipv4_mapped)
     return ":".join(format(int(h, 16), "x") for h in a.exploded.split(":")[:4]) + "::/64"
+
+
+def act_(ctx, type_, input_):
+    return api(ctx, "POST", "/api/admin/action", {"type": type_, "input": input_})
+
+
+def login_with_cookie(p, login, password, cookie_header):
+    """Sign-in from a fresh client that sends exactly this Cookie header."""
+    ctx = request_context(p)
+    return Res(ctx.fetch(BASE + "/api/auth/login", method="POST", data=json.dumps({"login": login, "password": password}),
+                         headers={"origin": BASE, "content-type": "application/json", "cookie": cookie_header}))
 
 
 def run_cron(ctx):
@@ -148,6 +160,42 @@ with sync_playwright() as p:
     r = api(request_context(p), "POST", "/api/auth/login", {"login": SUPER, "password": NEW_PW})
     ok(r.status == 200, f"a lock from another IP doesn't block the right password here ({r.status})")
     d1(f"DELETE FROM auth_failures WHERE key = 'login:{SUPER}|203.0.113.9'")
+
+    # Cross-IP cap per login, with the device cookie that keeps the real owner able to sign in.
+    dev = request_context(p)
+    r = api(dev, "POST", "/api/auth/login", {"login": SUPER, "password": NEW_PW})
+    dc = cookie(r, "__Host-vk_d")
+    dflags = [f.strip().lower() for f in dc.split(";")]
+    age = next((int(f.split("=", 1)[1]) for f in dflags if f.startswith("max-age=")), 0)
+    ok(r.status == 200 and bool(dc), f"a successful sign-in sets the device cookie __Host-vk_d ({r.status})")
+    ok("httponly" in dflags and "secure" in dflags and "samesite=lax" in dflags and "path=/" in dflags and abs(age - 15552000) < 5,
+       f"device cookie flags: {dc.split(';', 1)[-1].strip()}")
+    dval = dc.split(";", 1)[0].split("=", 1)[1]
+    ok(dval.startswith("super.") and len(dval.split(".")) == 3, f"device cookie is bound to the user id ({dval[:20]}...)")
+    r = act_(dev, "team.create", {"name": "E2E Sec Staff", "login": "e2e-sec-staff", "role": "staff", "password": "E2e-Sec-Pass-1"})
+    ok(r.status == 200, f"made a staff login for the device check ({r.status})")
+    r = api(request_context(p), "POST", "/api/auth/login", {"login": "e2e-sec-staff", "password": "E2e-Sec-Pass-1"})
+    sval = cookie(r, "__Host-vk_d").split(";", 1)[0].split("=", 1)[-1]
+    ok(r.status == 200 and bool(sval), "the staff sign-in gets its own device cookie")
+    now_ms = int(time.time() * 1000)
+    d1("DELETE FROM auth_failures WHERE key LIKE 'login%'; "
+       f"INSERT INTO auth_failures (key, count, first_at, locked_until) VALUES ('login-all:{SUPER}', 29, {now_ms}, 0)")
+    r = api(request_context(p), "POST", "/api/auth/login", {"login": SUPER, "password": "wrong-from-elsewhere"})
+    row = d1(f"SELECT locked_until FROM auth_failures WHERE key = 'login-all:{SUPER}'")
+    ok(r.status == 429 and row and row[0]["locked_until"] > now_ms + 3_000_000,
+       f"the 30th wrong password in an hour from any IP locks the login for an hour ({r.status} {row})")
+    r = api(request_context(p), "POST", "/api/auth/login", {"login": SUPER, "password": NEW_PW})
+    ok(r.status == 429 and "Too many tries" in (r.json or {}).get("error", ""), f"while locked, a new browser waits even with the right password ({r.status})")
+    r = api(dev, "POST", "/api/auth/login", {"login": SUPER, "password": NEW_PW})
+    ok(r.status == 200, f"a browser with the Super Admin's device cookie still signs in ({r.status})")
+    bad = dval[:-1] + ("A" if dval[-1] != "A" else "B")
+    r = login_with_cookie(p, SUPER, NEW_PW, f"__Host-vk_d={bad}")
+    ok(r.status == 429, f"a tampered device cookie is not trusted ({r.status})")
+    r = login_with_cookie(p, SUPER, NEW_PW, f"__Host-vk_d={sval}")
+    ok(r.status == 429, f"another login's device cookie does not open the Super Admin's lock ({r.status})")
+    sid = d1("SELECT id FROM users WHERE login = 'e2e-sec-staff'")[0]["id"]
+    ok(act_(dev, "team.delete", {"id": sid}).status == 200, "removed the staff login again")
+    d1("DELETE FROM auth_failures WHERE key LIKE 'login%'")
 
     rows = d1("SELECT action, COUNT(*) AS n FROM audit_log GROUP BY action")
     counts = {x["action"]: x["n"] for x in rows}
