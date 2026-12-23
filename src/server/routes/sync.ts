@@ -4,8 +4,11 @@
  * Incremental copy of the tables the signed-in role may read.
  *  - seq given and equal to meta seq: {same: true, seq} after reading one row.
  *  - otherwise two batches. First: meta counters + how many rows each table has after its cursor
- *      WHERE (ver > ?1 OR (ver = ?1 AND id > ?2))
- *    (tombstones of readable tables included). PAGE rows are shared across the tables in order.
+ *      WHERE (ver, id) > (?a, ?b)     (same as ver > ?a OR (ver = ?a AND id > ?b), index seek)
+ *    (tombstones of readable tables included), as ONE query over a UNION ALL of every table in
+ *    order (nested, see nestUnion) with an outer LIMIT PAGE + 1, so the database stops reading
+ *    once a page is full (one count per table would read up to PAGE + 1 rows from each).
+ *    PAGE rows are shared across the tables in order.
  *    Second: ORDER BY ver, id LIMIT <share> for each table that got a share.
  *    Response {seq, rows: {key: row[]}, cursors, more, counters}; more is true when a table
  *    has rows left. The client keeps calling with the new cursors (and no seq) while more is true.
@@ -144,6 +147,15 @@ function readCursors(raw: string | null): Record<string, Cursor> {
   return out;
 }
 
+/**
+ * UNION ALL of the terms, in order. D1 allows at most 5 terms in one compound SELECT
+ * ("too many terms in compound SELECT"), so after 4 terms the rest go into a subquery.
+ */
+function nestUnion(terms: string[]): string {
+  if (terms.length <= 5) return terms.join(" UNION ALL ");
+  return [...terms.slice(0, 4), `SELECT k FROM (${nestUnion(terms.slice(4))})`].join(" UNION ALL ");
+}
+
 async function sync(req: Request, env: Env): Promise<Response> {
   const admin = await getAdmin(env, req);
   if (!admin) throw new ApiError(401, "Please sign in.");
@@ -159,36 +171,45 @@ async function sync(req: Request, env: Env): Promise<Response> {
   const cursors = readCursors(url.searchParams.get("c"));
   const readable = TABLES.filter((t) => t.roles.includes(admin.role));
   const tombTables = readable.map((t) => `'${t.table}'`).join(", ");
-  // One source per table plus the tombstones: FROM ... WHERE (after the cursor), and the columns.
+  // One source per table plus the tombstones: FROM ... WHERE (after the cursor, bound as ?a / ?b),
+  // and the columns. `(ver, id) > (?a, ?b)` is the same test as `ver > ?a OR (ver = ?a AND id > ?b)`,
+  // written as a row value so SQLite seeks straight to the cursor in the (ver, id) index instead of
+  // reading every row with the cursor's ver first.
   const sources = [
     ...readable.map((t) => {
       const extra = t.where?.[admin.role];
       return {
         key: t.key,
-        from: `${t.table} WHERE (ver > ?1 OR (ver = ?1 AND id > ?2))${extra ? ` AND ${extra}` : ""}`,
+        from: (a: string, b: string) => `${t.table} WHERE (ver, id) > (${a}, ${b})${extra ? ` AND ${extra}` : ""}`,
         cols: `${t.cols}, rowid AS ord, ver`,
       };
     }),
     {
       key: "tombstones",
-      from: `tombstones WHERE (ver > ?1 OR (ver = ?1 AND id > ?2)) AND tbl IN (${tombTables})`,
+      from: (a: string, b: string) => `tombstones WHERE (ver, id) > (${a}, ${b}) AND tbl IN (${tombTables})`,
       cols: "id, tbl, row_id AS rowId, ver",
     },
   ];
   const after = (key: string) => cursors[key] ?? [-1, ""];
 
-  // Round 1: meta counters and how many rows wait in each table (counted up to PAGE + 1).
+  // Round 1: meta counters, and which tables have rows waiting: ONE statement over all tables in
+  // order that stops after PAGE + 1 rows in total (source i binds ?(2i+1) and ?(2i+2)). It returns
+  // one small row (the source index) per waiting row; counting them here instead of with GROUP BY
+  // keeps SQLite from reading every row a second time from a temporary table.
+  const union = nestUnion(sources.map((s, i) => `SELECT ${i} AS k FROM ${s.from(`?${2 * i + 1}`, `?${2 * i + 2}`)}`));
   const counted = await env.DB.batch([
     env.DB.prepare("SELECT k, v FROM meta WHERE k IN ('seq', 'sale_no', 'return_no', 'product_no')"),
-    ...sources.map((s) => env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${s.from} LIMIT ${PAGE + 1})`).bind(...after(s.key))),
+    env.DB.prepare(`SELECT k FROM (${union}) LIMIT ${PAGE + 1}`).bind(...sources.flatMap((s) => after(s.key))),
   ]);
   const meta = Object.fromEntries((counted[0].results as { k: string; v: number }[]).map((r) => [r.k, r.v]));
+  const waiting = new Map<number, number>();
+  for (const r of counted[1].results as { k: number }[]) waiting.set(Number(r.k), (waiting.get(Number(r.k)) ?? 0) + 1);
 
   // Share PAGE rows across the tables in order; whatever doesn't fit comes on the next page.
   let left = PAGE;
   let more = false;
   const take = sources.map((s, i) => {
-    const n = Number((counted[i + 1].results[0] as { n: number } | undefined)?.n ?? 0);
+    const n = waiting.get(i) ?? 0;
     const t = Math.min(n, left);
     left -= t;
     if (t < n) more = true;
@@ -199,7 +220,7 @@ async function sync(req: Request, env: Env): Promise<Response> {
   const picked = sources.map((s, i) => ({ s, n: take[i] })).filter((x) => x.n > 0);
   const results = picked.length
     ? await env.DB.batch(
-        picked.map(({ s, n }) => env.DB.prepare(`SELECT ${s.cols} FROM ${s.from} ORDER BY ver, id LIMIT ${n}`).bind(...after(s.key))),
+        picked.map(({ s, n }) => env.DB.prepare(`SELECT ${s.cols} FROM ${s.from("?1", "?2")} ORDER BY ver, id LIMIT ${n}`).bind(...after(s.key))),
       )
     : [];
   const rows: Record<string, Record<string, unknown>[]> = Object.fromEntries(sources.map((s) => [s.key, []]));
