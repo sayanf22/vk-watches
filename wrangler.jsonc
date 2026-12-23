@@ -35,7 +35,7 @@
     { "name": "ACCESS_LIMIT", "namespace_id": "41002", "simple": { "limit": 30, "period": 60 } },
     { "name": "LIST_LIMIT", "namespace_id": "41003", "simple": { "limit": 60, "period": 60 } }
   ],
-  // Ends 2-hour customer sessions (and later posts repeating money entries). Runs in UTC.
+  // Ends 2-hour customer visits, posts due repeating money entries, and in the 20:00 UTC run cleans unused photos and spent sign-in counters. Runs in UTC.
   "triggers": { "crons": ["*/15 * * * *"] },
   "preview_urls": false,
   "send_metrics": false,
