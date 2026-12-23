@@ -40,7 +40,7 @@ export function CatalogueApp() {
   const viewer = session ? session.name : admin ? admin.name : null;
 
   // Built on the server for this viewer's price type; polled every 60 s so "Sold out" and prices stay current.
-  const { catalogue, expiresAt, ended } = useCatalogue(session ? "customer" : admin ? "preview" : null);
+  const { catalogue, expiresAt, ended, error: loadError, retry } = useCatalogue(session ? "customer" : admin ? "preview" : null);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   // ?p=CODE opens that watch (links shared on WhatsApp). Next.js keeps this in sync with pushState.
   const openCode = useSearchParams().get("p");
@@ -172,7 +172,7 @@ export function CatalogueApp() {
   const listCount = list.items.filter((i) => catalogue?.products.some((p) => p.id === i.productId)).length;
   const clearAll = () => setFilters({ ...EMPTY_FILTERS, sort: filters.sort });
 
-  if (!viewer) return <div className="min-h-dvh bg-ink" />;
+  if (!viewer) return <CatalogueLoading />;
 
   return (
     <div className="flex min-h-dvh flex-col bg-ink">
@@ -237,7 +237,7 @@ export function CatalogueApp() {
             <h1 className="mt-0.5 font-display text-[1.35rem] leading-tight text-paper sm:mt-1 sm:text-4xl lg:text-[2.5rem]">{brand ?? "The collection"}</h1>
           </div>
           <p className="text-xs font-semibold text-mist sm:text-sm" aria-live="polite">
-            {catalogue ? `${shown.length} ${shown.length === 1 ? "watch" : "watches"}${filters.category ? ` · ${filters.category}` : ""}` : "Loading…"}
+            {catalogue ? `${shown.length} ${shown.length === 1 ? "watch" : "watches"}${filters.category ? ` · ${filters.category}` : ""}` : loadError ? "" : "Loading…"}
           </p>
         </div>
 
@@ -352,12 +352,23 @@ export function CatalogueApp() {
         )}
 
         <div className="mt-4 grid grid-cols-2 gap-2.5 sm:mt-6 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5 xl:gap-5">
-          {!catalogue && Array.from({ length: 10 }).map((_, i) => <ProductCardSkeleton key={i} />)}
+          {!catalogue && !loadError && Array.from({ length: 10 }).map((_, i) => <ProductCardSkeleton key={i} />)}
           {shown.map((p, i) => (
             <ProductCard key={p.id} product={p} inList={list.has(p.id)} onOpen={openProduct} onToggleList={toggleList} eager={i < 10} />
           ))}
         </div>
 
+        {!catalogue && loadError && (
+          <div className="mt-2 rounded-[1.25rem] border border-line-dark bg-ink-2 px-6 py-12 text-center">
+            <div role="alert">
+              <p className="text-lg font-bold text-paper">Couldn&apos;t load the watches</p>
+              <p className="mt-1 text-sm text-mist">Check the internet and try again.</p>
+            </div>
+            <button type="button" onClick={retry} className="mt-5 rounded-full bg-paper px-5 py-3 text-sm font-bold text-ink">
+              Try again
+            </button>
+          </div>
+        )}
         {catalogue && shown.length === 0 && (
           <div className="mt-2 rounded-[1.25rem] border border-line-dark bg-ink-2 px-6 py-12 text-center">
             <p className="text-lg font-bold text-paper">No watches here yet</p>
@@ -481,6 +492,17 @@ export function CatalogueApp() {
           </div>
         </div>
       </dialog>
+    </div>
+  );
+}
+
+/** Shown while the visit is being checked (also the prerendered page before the app starts). */
+export function CatalogueLoading() {
+  return (
+    <div role="status" aria-live="polite" className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-ink px-6 text-paper">
+      <Monogram className="w-14" />
+      <span aria-hidden className="size-6 animate-spin rounded-full border-2 border-paper/25 border-t-paper" />
+      <span className="text-sm font-semibold text-mist">Loading…</span>
     </div>
   );
 }

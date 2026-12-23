@@ -674,6 +674,90 @@ def security(p, br, sa_ctx):
         act(sa_ctx.request, "team.delete", {"id": uid[0]["id"]})
 
 
+def held_route(page, pattern):
+    """Holds every request matching pattern until release() is called; later ones pass straight through."""
+    held, state = [], {"hold": True}
+
+    def handler(route):
+        if state["hold"]:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route(pattern, handler)
+
+    def release():
+        state["hold"] = False
+        for r in held:
+            r.continue_()
+
+    return held, release
+
+
+def state_check(page, label, sel, name, timeout=8000):
+    """Waits for a loading or error state, then checks it at 360 px: no sideways scroll, screenshot."""
+    page.locator(sel).first.wait_for(timeout=timeout)
+    over = overflow(page)
+    ok(over <= 1, f"{label} at 360 px: no sideways scroll ({over})")
+    page.screenshot(path=os.path.join(OUT, f"state-{name}-360.png"))
+
+
+def admin_loading(sa_ctx):
+    """While the first sync is pending the panel shows a loading state; a failed first sync shows Try again."""
+    pg = sa_ctx.new_page()
+    pg.set_viewport_size({"width": 360, "height": 780})
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: m.type == "error" and "status of 500" not in m.text and "401" not in m.text and errs.append(m.text))
+    held, release = held_route(pg, "**/api/admin/sync*")
+    pg.goto(BASE + "/vk-admin/products", wait_until="load")
+    state_check(pg, "admin loading state", "[role=status]:has-text('Loading your data')", "admin-loading")
+    ok(pg.locator("h1").count() == 0 and len(held) >= 1, f"the page waits for the first sync ({len(held)} held)")
+    release()
+    pg.locator("h1", has_text="Products").first.wait_for(timeout=20000)
+    ok(pg.locator("[role=status]:has-text('Loading your data')").count() == 0, "the Products page replaces the loading state")
+    pg.unroute("**/api/admin/sync*")
+
+    pg.route("**/api/admin/sync*", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error":"test"}'))
+    pg.goto(BASE + "/vk-admin/products", wait_until="load")
+    state_check(pg, "admin load error", "text=Couldn't load your data", "admin-error")
+    ok(pg.get_by_role("button", name="Try again").count() == 1, "the load error has a Try again button")
+    pg.unroute("**/api/admin/sync*")
+    pg.get_by_role("button", name="Try again").click()
+    pg.locator("h1", has_text="Products").first.wait_for(timeout=20000)
+    ok(True, "Try again loads the Products page")
+    ok(not errs, f"no other console errors in the loading checks {errs[:2]}")
+    pg.close()
+
+
+def catalogue_loading(cust_ctx):
+    """Catalogue: skeleton cards while the first load is pending; a failed load shows Try again."""
+    pg = cust_ctx.new_page()
+    pg.set_viewport_size({"width": 360, "height": 780})
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.on("console", lambda m: m.type == "error" and "status of 500" not in m.text and "401" not in m.text and errs.append(m.text))
+    held, release = held_route(pg, "**/api/catalogue*")
+    pg.goto(BASE + "/catalogue", wait_until="load")
+    state_check(pg, "catalogue loading skeletons", "main .aspect-square.animate-pulse", "catalogue-loading")
+    ok(pg.locator("article", has_text=P1["name"]).count() == 0 and len(held) >= 1, f"the catalogue waits for its first load ({len(held)} held)")
+    release()
+    pg.locator("article", has_text=P1["name"]).first.wait_for(timeout=20000)
+    ok(pg.locator("main .aspect-square.animate-pulse").count() == 0, "product cards replace the skeletons")
+    pg.unroute("**/api/catalogue*")
+
+    pg.route("**/api/catalogue*", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error":"test"}'))
+    pg.goto(BASE + "/catalogue", wait_until="load")
+    state_check(pg, "catalogue load error", "text=Couldn't load the watches", "catalogue-error")
+    ok(pg.locator("main .aspect-square.animate-pulse").count() == 0, "the error card replaces the skeletons")
+    pg.unroute("**/api/catalogue*")
+    pg.get_by_role("button", name="Try again").click()
+    pg.locator("article", has_text=P1["name"]).first.wait_for(timeout=20000)
+    ok(True, "Try again loads the watches")
+    ok(not errs, f"no other console errors in the catalogue loading checks {errs[:2]}")
+    pg.close()
+
+
 def cookie_flags(ctx, name, label):
     c = [x for x in ctx.cookies(BASE) if x["name"] == name]
     ok(len(c) == 1 and c[0]["httpOnly"] and c[0]["secure"] and c[0]["sameSite"] == "Lax" and c[0]["path"] == "/" and c[0]["expires"] == -1,
@@ -777,6 +861,9 @@ def main():
             step("Settings: contact details", lambda: settings(sa, reg[1]) or True)
 
         security(p, br, sa_ctx)
+        step("Admin loading and error states", lambda: admin_loading(sa_ctx) or True)
+        if reg:
+            step("Catalogue loading and error states", lambda: catalogue_loading(reg[0]) or True)
 
         # Every page at 1440, 390 and 360 px.
         sweep(sa, "super", [f"/vk-admin/{s}" for s in PAGES["super"]])

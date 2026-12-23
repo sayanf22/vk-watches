@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { CatalogueApp } from "@/components/catalogue/CatalogueApp";
+import { CatalogueApp, CatalogueLoading } from "@/components/catalogue/CatalogueApp";
 
 export const dynamic = "force-static";
 
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function CataloguePage() {
   // CatalogueApp reads ?p= (shared watch links), so it renders in the browser.
   return (
-    <Suspense fallback={<div className="min-h-dvh bg-ink" />}>
+    <Suspense fallback={<CatalogueLoading />}>
       <CatalogueApp />
     </Suspense>
   );

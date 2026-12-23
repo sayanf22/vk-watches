@@ -7,7 +7,7 @@
  * The page polls every 60 s while visible; the server answers {same:true} cheaply
  * when nothing in the catalogue changed, and always sends the session's end time.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { setPublicSettings } from "./admin/db";
 import type { Catalogue, CatalogueProduct, SiteSettings } from "./types";
 
@@ -19,6 +19,10 @@ export interface CatalogueState {
   expiresAt: number | null;
   /** Set when the server says the viewer is no longer allowed in: why the session ended. */
   ended: CatalogueEnded | undefined;
+  /** The first load failed (offline or server error); cleared by the next good answer. */
+  error: boolean;
+  /** Loads again now (the "Try again" button). */
+  retry: () => void;
 }
 
 interface CatalogueResponse {
@@ -32,12 +36,19 @@ interface CatalogueResponse {
 
 /** viewer: "customer" (own prices), "preview" (admin, all prices) or null (not signed in yet: no request). */
 export function useCatalogue(viewer: "customer" | "preview" | null): CatalogueState {
-  const [state, setState] = useState<CatalogueState>({ catalogue: null, expiresAt: null, ended: undefined });
+  const [state, setState] = useState<Omit<CatalogueState, "retry">>({ catalogue: null, expiresAt: null, ended: undefined, error: false });
+  const loadRef = useRef<(() => Promise<void>) | null>(null);
+  const retry = useCallback(() => {
+    setState((s) => (s.error ? { ...s, error: false } : s));
+    void loadRef.current?.();
+  }, []);
 
   useEffect(() => {
     if (!viewer) return;
     let cs: number | null = null;
     let stopped = false;
+    // Only an empty screen shows the error; with watches on screen a failed poll just waits for the next one.
+    const failed = () => setState((s) => (s.catalogue || s.error ? s : { ...s, error: true }));
     const load = async () => {
       try {
         const r = await fetch(`/api/catalogue${cs !== null ? `?cs=${cs}` : ""}`, { credentials: "same-origin", cache: "no-store" });
@@ -47,19 +58,21 @@ export function useCatalogue(viewer: "customer" | "preview" | null): CatalogueSt
           setState((s) => ({ ...s, ended: data.ended ?? null }));
           return;
         }
-        if (!r.ok) return;
+        if (!r.ok) return failed();
         if (data.settings) setPublicSettings(data.settings);
         const expiresAt = data.session?.expiresAt ?? null;
         if (data.same || !data.catalogue) {
-          setState((s) => (s.expiresAt === expiresAt ? s : { ...s, expiresAt }));
+          setState((s) => (s.expiresAt === expiresAt && !s.error ? s : { ...s, expiresAt, error: false }));
           return;
         }
         cs = data.cs ?? null;
-        setState({ catalogue: data.catalogue, expiresAt, ended: undefined });
+        setState({ catalogue: data.catalogue, expiresAt, ended: undefined, error: false });
       } catch {
         // Offline: keep what is on screen and try again on the next poll.
+        if (!stopped) failed();
       }
     };
+    loadRef.current = load;
     void load();
     const tick = () => {
       if (document.visibilityState === "visible") void load();
@@ -68,12 +81,13 @@ export function useCatalogue(viewer: "customer" | "preview" | null): CatalogueSt
     document.addEventListener("visibilitychange", tick);
     return () => {
       stopped = true;
+      if (loadRef.current === load) loadRef.current = null;
       clearInterval(id);
       document.removeEventListener("visibilitychange", tick);
     };
   }, [viewer]);
 
-  return state;
+  return { ...state, retry };
 }
 
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });

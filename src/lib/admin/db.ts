@@ -179,6 +179,16 @@ const emit = () => {
   for (const l of listeners) l();
 };
 
+/** First-load state for the panel: loading until the first full sync, error when it failed (and no data yet). */
+export type SyncStatus = "loading" | "ready" | "error";
+let status: SyncStatus = "loading";
+const statusListeners = new Set<() => void>();
+function setStatus(s: SyncStatus): void {
+  if (status === s) return;
+  status = s;
+  for (const l of statusListeners) l();
+}
+
 function merge(data: SyncResponse): void {
   const rows = data.rows ?? {};
   for (const k of KEYS) {
@@ -240,6 +250,7 @@ function rebuild(): void {
     budgets,
     counters: { ...counters },
   };
+  setStatus("ready");
   emit();
 }
 
@@ -287,6 +298,10 @@ export function syncNow(): Promise<void> {
         again = false;
         await pull();
       } while (again);
+    } catch (e) {
+      // Only the first load shows an error; later failures keep the data and retry on the next tick.
+      if (db === null) setStatus("error");
+      throw e;
     } finally {
       running = null;
     }
@@ -322,10 +337,17 @@ export function resetStore(): void {
   seq = null;
   counters = { sale: 0, ret: 0, product: 0 };
   owner = null;
+  setStatus("loading");
   if (db !== null) {
     db = null;
     emit();
   }
+}
+
+/** Tries the first load again after an error (the "Try again" button). */
+export function retrySync(): Promise<void> {
+  setStatus("loading");
+  return syncNow().catch(() => {});
 }
 
 function subscribe(cb: () => void): () => void {
@@ -338,6 +360,18 @@ function subscribe(cb: () => void): () => void {
 /** null during server render and until the first full sync, then the synced data. */
 export function useDB(): DB | null {
   return useSyncExternalStore(subscribe, () => db, () => null);
+}
+
+function subscribeStatus(cb: () => void): () => void {
+  statusListeners.add(cb);
+  return () => {
+    statusListeners.delete(cb);
+  };
+}
+
+/** "loading" during server render and until the first full sync; "error" when the first load failed. */
+export function useSyncStatus(): SyncStatus {
+  return useSyncExternalStore(subscribeStatus, () => status, () => "loading");
 }
 
 /* ---------- public settings (customer site) ---------- */

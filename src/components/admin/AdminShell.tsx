@@ -5,11 +5,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CircleHelp, Eye, KeyRound, LogOut, Menu, MoreHorizontal, X } from "lucide-react";
 import { signOut, useAdminSession, type AdminSession } from "@/lib/admin/auth";
-import { resetStore, ROLE_LABEL, startSync } from "@/lib/admin/db";
+import { resetStore, retrySync, ROLE_LABEL, startSync, useDB, useSyncStatus } from "@/lib/admin/db";
 import { Wordmark } from "@/components/brand/Logo";
 import { ADMIN_BASE, BOTTOM, canOpen, NAV, NAV_GROUPS, navFor, type NavItem } from "./nav";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { Guide, OPEN_GUIDE_EVENT, useGuideAutoOpen } from "./Guide";
+import { PanelLoadError, PanelLoading, ShellLoading } from "./PanelLoading";
 import { Toaster } from "./ui";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
@@ -30,10 +31,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     return startSync(sessionId);
   }, [sessionId]);
 
-  if (!session) return <div className="min-h-dvh bg-paper" />;
+  const db = useDB();
+  const status = useSyncStatus();
+  if (!session) return <ShellLoading />;
   return (
     <Panel session={session} path={path}>
-      {canOpen(session.role, path) ? children : <NoAccess />}
+      {!canOpen(session.role, path) ? (
+        <NoAccess />
+      ) : db ? (
+        children
+      ) : status === "error" ? (
+        <PanelLoadError onRetry={() => void retrySync()} />
+      ) : (
+        <PanelLoading />
+      )}
     </Panel>
   );
 }
