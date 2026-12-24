@@ -31,7 +31,7 @@ export function ProductCard({
 
   return (
     <article
-      className={`group relative flex flex-col overflow-hidden rounded-[1.1rem] border bg-ink-2 transition-[border-color,transform] duration-300 sm:rounded-[1.5rem] sm:hover:-translate-y-0.5 ${
+      className={`group relative flex flex-col overflow-hidden rounded-none border bg-ink-2 transition-[border-color,transform] duration-300 sm:hover:-translate-y-0.5 ${
         inList ? "border-sky/70" : "border-line-dark hover:border-mist/30"
       }`}
     >
@@ -102,7 +102,7 @@ export function ProductCard({
 
 export function ProductCardSkeleton() {
   return (
-    <div className="overflow-hidden rounded-[1.5rem] border border-line-dark bg-ink-2" aria-hidden>
+    <div className="overflow-hidden rounded-none border border-line-dark bg-ink-2" aria-hidden>
       <div className="aspect-square w-full animate-pulse bg-ink-3" />
       <div className="space-y-2 px-4 pb-5 pt-4">
         <div className="h-3 w-14 animate-pulse rounded-full bg-ink-3" />
