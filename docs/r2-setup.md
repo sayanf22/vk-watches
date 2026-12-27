@@ -36,6 +36,13 @@ type **Secret** (plain-text variables are overwritten by the next deploy), then 
 For a bucket created in the EU jurisdiction, also set `R2_ENDPOINT` to
 `https://<account id>.eu.r2.cloudflarestorage.com`.
 
+## Check the keys before going live
+
+Put the four values in `web/.env.r2` (ignored by git), then run `node scripts/r2-check.mjs` from
+`web/`. It uploads a test file, reads it back, deletes it and checks the key is limited to the
+bucket. It never prints the keys. Don't point local development at the live bucket: the local
+clean-up job deletes photos the local database doesn't use.
+
 ## Check
 
 Sign in at `/vk-admin`, add a product with a new photo, then open the bucket. There is a new object
