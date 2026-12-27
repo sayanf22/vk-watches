@@ -4,6 +4,7 @@
 import { runDue } from "./actions/money";
 import type { Env, Scheduled } from "./cf";
 import { LOCK_WINDOW_MAX } from "./limits";
+import { r2Store } from "./r2";
 import { Tx, VER } from "./tx";
 
 /** Marks customer sessions whose 2 hours are over as ended (end_reason 'expired'). */
@@ -34,12 +35,28 @@ export async function cleanupMedia(env: Env, now: number): Promise<void> {
   const [used, old] = await Promise.all([
     // '/api/media/' is 11 characters, so the id starts at character 12.
     env.DB.prepare("SELECT DISTINCT substr(j.value, 12) AS id FROM products, json_each(products.photos) AS j").all<{ id: string }>(),
-    env.MEDIA.prepare("SELECT id FROM photos WHERE created_at < ?1 ORDER BY created_at LIMIT 200").bind(now - 86_400_000).all<{ id: string }>(),
+    env.MEDIA.prepare("SELECT id, length(bytes) AS stored FROM photos WHERE created_at < ?1 ORDER BY created_at LIMIT 200")
+      .bind(now - 86_400_000)
+      .all<{ id: string; stored: number }>(),
   ]);
   const keep = new Set(used.results.map((r) => r.id));
-  const drop = old.results.map((r) => r.id).filter((x) => !keep.has(x)).slice(0, 50);
-  if (!drop.length) return;
-  await env.MEDIA.batch(drop.map((x) => env.MEDIA.prepare("DELETE FROM photos WHERE id = ?1").bind(x)));
+  const drop = old.results.filter((r) => !keep.has(r.id)).slice(0, 50);
+  const store = drop.some((p) => !p.stored) ? r2Store(env) : null;
+  const gone: string[] = [];
+  let remote = 0;
+  for (const p of drop) {
+    if (p.stored) {
+      gone.push(p.id);
+    } else if (store && remote < 20) {
+      // Each R2 delete is a subrequest; the free plan allows 50 per run.
+      remote++;
+      const res = await store.del(p.id);
+      if (res.ok || res.status === 404) gone.push(p.id);
+      await res.body?.cancel();
+    }
+  }
+  if (!gone.length) return;
+  await env.MEDIA.batch(gone.map((x) => env.MEDIA.prepare("DELETE FROM photos WHERE id = ?1").bind(x)));
 }
 
 /**

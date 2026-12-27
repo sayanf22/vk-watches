@@ -60,6 +60,13 @@ export interface Env {
   /** Worker secret used once, for the Super Admin's first sign-in. */
   SUPER_ADMIN_INITIAL_PASSWORD?: string;
   ASSETS: Fetcher;
+  /** Optional photo storage in R2 (see r2.ts). All four secrets, or none. */
+  R2_ACCOUNT_ID?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
+  R2_BUCKET?: string;
+  /** Only for local tests and EU-jurisdiction buckets. */
+  R2_ENDPOINT?: string;
 }
 
 /** The generated OpenNext handler (.open-next/worker.js default export). */

@@ -1,5 +1,7 @@
 /**
- * Product photos, stored in the vk-watches-media D1 database (binding MEDIA).
+ * Product photos. The vk-watches-media D1 database (binding MEDIA) lists every photo.
+ * The file itself is in that row, or in R2 when the R2 secrets are set (see ../r2.ts),
+ * and then the row's bytes are empty.
  *
  *  POST /api/admin/media   raw WebP or JPEG body (the panel resizes first), Super Admin and Staff.
  *                          Max 1,500,000 bytes, checked by magic bytes, id = SHA-256 of the bytes,
@@ -9,6 +11,7 @@
  */
 import type { Env } from "../cf";
 import { ApiError, json } from "../http";
+import { r2Store, storageError } from "../r2";
 import { getAdmin } from "../session";
 
 export const MAX_PHOTO_BYTES = 1_500_000;
@@ -62,9 +65,23 @@ async function upload(req: Request, env: Env): Promise<Response> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   let id = "";
   for (const b of digest) id += b.toString(16).padStart(2, "0");
-  await env.MEDIA.prepare("INSERT OR IGNORE INTO photos (id, mime, bytes, size, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")
-    .bind(id, mime, bytes, bytes.byteLength, Date.now())
-    .run();
+
+  const store = r2Store(env);
+  if (store) {
+    let res: Response | null = null;
+    try {
+      res = await store.put(id, mime, bytes);
+    } catch (e) {
+      console.error("R2 upload error", e);
+    }
+    if (!res?.ok) throw await storageError(res);
+    await res.body?.cancel();
+  }
+  const insert = env.MEDIA.prepare(
+    `INSERT OR IGNORE INTO photos (id, mime, size, created_at, bytes) VALUES (?1, ?2, ?3, ?4, ${store ? "X''" : "?5"})`,
+  );
+  const row = [id, mime, bytes.byteLength, Date.now()];
+  await (store ? insert.bind(...row) : insert.bind(...row, bytes)).run();
   return json({ id, url: `/api/media/${id}` });
 }
 
@@ -102,12 +119,22 @@ export async function serveMedia(req: Request, env: Env, id: string): Promise<Re
   const headers = { "Cache-Control": CACHE, ETag: `"${id}"` };
   if (matches(req.headers.get("if-none-match"), id)) return new Response(null, { status: 304, headers });
   const row = await env.MEDIA.prepare(
-    `SELECT mime, CASE WHEN size <= ${HEX_MAX} THEN hex(bytes) END AS hex, CASE WHEN size > ${HEX_MAX} THEN bytes END AS bytes
+    `SELECT mime, length(bytes) AS stored,
+       CASE WHEN size <= ${HEX_MAX} THEN hex(bytes) END AS hex, CASE WHEN size > ${HEX_MAX} THEN bytes END AS bytes
      FROM photos WHERE id = ?1`,
   )
     .bind(id)
-    .first<{ mime: string; hex: string | null; bytes: ArrayBuffer | number[] | null }>();
+    .first<{ mime: string; stored: number; hex: string | null; bytes: ArrayBuffer | number[] | null }>();
   if (!row) return json({ error: "Not found." }, 404);
+
+  // In R2: pass the file straight through without reading it in the Worker.
+  if (!row.stored) {
+    const res = await r2Store(env)?.get(id);
+    if (res?.ok) return new Response(res.body, { headers: { ...headers, "Content-Type": row.mime } });
+    await res?.body?.cancel();
+    console.error("R2 read failed", id, res?.status ?? "not set up");
+    return res?.status === 404 ? json({ error: "Not found." }, 404) : json({ error: "Photo storage isn't reachable." }, 502);
+  }
   // Large photos: D1 returns BLOBs as arrays of numbers (or an ArrayBuffer locally).
   const body =
     row.hex !== null ? fromHex(row.hex) : row.bytes instanceof ArrayBuffer ? new Uint8Array(row.bytes) : Uint8Array.from(row.bytes ?? []);

@@ -87,6 +87,17 @@ The Next.js/OpenNext build itself works on the system Node.
 
 `ui_e2e.py` saves screenshots to `e2e/out/` (gitignored). `api_data.py` saves a few to `%TEMP%`.
 
+## R2 photo storage
+
+`r2_storage.py` runs photo upload, serving and clean-up against a local R2 bucket with an S3
+endpoint (`e2e/r2-s3/`). Start these two servers in their own windows, then run the script:
+
+```powershell
+powershell -File scripts/wrangler-local.ps1 dev --config e2e/r2-s3/wrangler.jsonc --port 9000 --ip 127.0.0.1 --inspector-port 9330
+powershell -File scripts/wrangler-local.ps1 dev --port 8787 --local-protocol https --var R2_ACCOUNT_ID:local --var R2_ACCESS_KEY_ID:local-test-key --var R2_SECRET_ACCESS_KEY:local-test-secret --var R2_BUCKET:vk-photos-test --var R2_ENDPOINT:http://127.0.0.1:9000/cdn-cgi/local/r2/s3
+python e2e/r2_storage.py https://localhost:8787
+```
+
 ## Rate limits while testing
 
 The local server applies the real sign-in limit (20 tries per minute per IP). The scripts wait

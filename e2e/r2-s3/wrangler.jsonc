@@ -1,0 +1,17 @@
+// A local R2 bucket with an S3 endpoint, only for e2e/r2_storage.py. Never deployed.
+// The credentials below are made up and work only on this computer.
+{
+  "name": "vk-r2-local-s3",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "vk-photos-test",
+      "local_dev": {
+        "experimental_s3_credentials": { "accessKeyId": "local-test-key", "secretAccessKey": "local-test-secret" }
+      }
+    }
+  ]
+}
