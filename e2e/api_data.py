@@ -343,6 +343,24 @@ def people(p):
     ok(api(st, "GET", "/api/auth/me", origin=None).status == 401, "'log them out' ended the staff session")
     st2, r = login(p, STAFF_LOGIN, "E2e-Password-2")
     ok(r.status == 200, "staff signs in with the new password")
+
+    # A reset also lifts the member's sign-in locks: this IP, other IPs, the cross-IP cap, password change.
+    d1("DELETE FROM auth_failures")
+    wrong = request_context(p)
+    for i in range(5):
+        api(wrong, "POST", "/api/auth/login", {"login": STAFF_LOGIN, "password": f"wrong-{i}"})
+    r = api(wrong, "POST", "/api/auth/login", {"login": STAFF_LOGIN, "password": "E2e-Password-2"})
+    ok(r.status == 429 and (r.json or {}).get("retryInSeconds", 0) > 60, f"5 wrong passwords lock the staff login ({r.status} {r.json})")
+    locked = "0, 0, 99999999999999"
+    d1("INSERT OR REPLACE INTO auth_failures (key, count, first_at, locked_until) VALUES "
+       f"('login:{STAFF_LOGIN}', {locked}), ('login-all:{STAFF_LOGIN}', {locked}), "
+       f"('login:{STAFF_LOGIN}|203.0.113.9', {locked}), ('login:{STAFF_LOGIN}.au|203.0.113.9', {locked})")
+    ok(act(sa, "team.password", {"id": staff_id, "password": "E2e-Password-3"}).status == 200, "Super Admin resets the locked password")
+    keys = [x["key"] for x in d1(f"SELECT key FROM auth_failures WHERE key LIKE 'login%:{STAFF_LOGIN}%'")]
+    ok(keys == [f"login:{STAFF_LOGIN}.au|203.0.113.9"], f"the reset removes this login's locks and no other login's ({keys})")
+    _, r = login(p, STAFF_LOGIN, "E2e-Password-3")
+    ok(r.status == 200, f"right after the reset the new password signs in ({r.status})")
+    d1("DELETE FROM auth_failures")
     r = act(sa, "team.update", {"id": staff_id, "name": "E2E Staff", "login": STAFF_LOGIN, "role": "staff", "active": False})
     ok(r.status == 200 and api(st2, "GET", "/api/auth/me", origin=None).status == 401, "turning a login off ends its session")
     ok(act(sa, "team.update", {"id": "super", "name": "X Y", "login": SUPER, "role": "staff", "active": True}).status == 404, "the Super Admin row can't be edited as a team login")

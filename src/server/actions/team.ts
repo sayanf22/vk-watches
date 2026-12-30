@@ -75,12 +75,17 @@ const setPassword: Action = {
     const memberId = id(input.id, "Login");
     const pw = password(input.password);
     const logout = input.logout === undefined ? false : bool(input.logout, "Log them out");
-    await member(c, memberId);
+    const m = await member(c, memberId);
     const hash = await hashPassword(pw, pepperOf(c.env));
     const tx = new Tx(c.env.DB).bump();
     tx.add(`UPDATE users SET pass_hash = ?1, ver = ${VER} WHERE id = ?2`, hash, memberId);
     if (logout) endUserSessions(tx, c, memberId);
-    tx.add("DELETE FROM auth_failures WHERE key = 'login:' || (SELECT login FROM users WHERE id = ?1)", memberId);
+    // Lifts every sign-in lock on this login: the password-change key, the cross-IP cap and the
+    // per-IP "login:<id>|<ip>" keys (a key range, not LIKE: a login may contain "_").
+    tx.add(
+      "DELETE FROM auth_failures WHERE key IN (?1, ?2) OR (key >= ?3 AND key < ?4)",
+      `login:${m.login}`, `login-all:${m.login}`, `login:${m.login}|`, `login:${m.login}}`,
+    );
     tx.audit(actorOf(c), "team.password", memberId, { logout }, c.ip);
     await tx.run();
     return { ok: true };
