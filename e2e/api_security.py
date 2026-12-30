@@ -5,9 +5,12 @@ Needs a FRESH local database (the first Super Admin sign-in uses SUPER_ADMIN_INI
     powershell -File scripts/wrangler-local.ps1 dev --port 8787 --local-protocol https   (background)
     python e2e/api_security.py https://localhost:8787
 """
+import http.client
 import ipaddress
 import json
+import ssl
 import time
+from urllib.parse import urlsplit
 
 from lib import BASE, Res, api, browser, context, d1, dev_var, finish, ok, request_context, sync_playwright
 
@@ -43,6 +46,17 @@ def login_with_cookie(p, login, password, cookie_header):
     ctx = request_context(p)
     return Res(ctx.fetch(BASE + "/api/auth/login", method="POST", data=json.dumps({"login": login, "password": password}),
                          headers={"origin": BASE, "content-type": "application/json", "cookie": cookie_header}))
+
+
+def post_chunked(path, data):
+    """POSTs JSON bytes in chunks with no Content-Length (Playwright can't do that); returns the status."""
+    u = urlsplit(BASE)
+    conn = http.client.HTTPSConnection(u.hostname, u.port, context=ssl._create_unverified_context(), timeout=30)
+    conn.request("POST", path, body=iter([data[i:i + 1024] for i in range(0, len(data), 1024)]),
+                 headers={"origin": BASE, "content-type": "application/json"})
+    status = conn.getresponse().status
+    conn.close()
+    return status
 
 
 def run_cron(ctx):
@@ -206,6 +220,10 @@ with sync_playwright() as p:
     cu = request_context(p)
     r = api(cu, "POST", "/api/access/check", {"code": code})
     ok(r.status == 200 and r.json == {"ok": True}, "valid access code -> ok")
+    s = post_chunked("/api/access/check", json.dumps({"code": code}).encode())
+    ok(s == 200, f"a small chunked body (no Content-Length) is read ({s})")
+    s = post_chunked("/api/access/check", json.dumps({"code": code, "pad": "x" * 5000}).encode())
+    ok(s == 413, f"a 5,000-byte chunked body to /api/access/check -> 413 ({s})")
     r = api(cu, "POST", "/api/access/enter", {"code": code, "name": "Test Customer", "mobile": "9876543210"})
     ok(r.status == 200 and bool(cookie(r, "__Host-vk_c")), f"enter sets __Host-vk_c ({r.status})")
     cc = [f.strip().lower() for f in cookie(r, "__Host-vk_c").split(";")]

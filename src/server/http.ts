@@ -69,13 +69,37 @@ export function sameOrigin(req: Request): boolean {
   return req.headers.get("sec-fetch-site") === "same-origin";
 }
 
+/** Reads the body but stops as soon as it is over the cap (413 with `message`). */
+export async function readCapped(req: Request, maxBytes: number, message: string): Promise<Uint8Array<ArrayBuffer>> {
+  const len = Number(req.headers.get("content-length") ?? "0");
+  if (len > maxBytes) throw new ApiError(413, message);
+  if (!req.body) return new Uint8Array(0);
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new ApiError(413, message);
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
+}
+
 export async function readJson(req: Request, maxBytes = 65_536): Promise<Record<string, unknown>> {
   const type = req.headers.get("content-type") ?? "";
   if (!/^application\/json\b/i.test(type)) throw new ApiError(403, "Send the request as JSON.");
-  const len = Number(req.headers.get("content-length") ?? "0");
-  if (len > maxBytes) throw new ApiError(413, "That request is too large.");
-  const buf = await req.arrayBuffer();
-  if (buf.byteLength > maxBytes) throw new ApiError(413, "That request is too large.");
+  const buf = await readCapped(req, maxBytes, "That request is too large.");
   let data: unknown;
   try {
     data = JSON.parse(new TextDecoder().decode(buf));

@@ -10,40 +10,13 @@
  *                          Cached for a year; If-None-Match with the id answers 304 without D1.
  */
 import type { Env } from "../cf";
-import { ApiError, json } from "../http";
+import { ApiError, json, readCapped } from "../http";
 import { r2Store, storageError } from "../r2";
 import { getAdmin } from "../session";
 
 export const MAX_PHOTO_BYTES = 1_500_000;
 export const MEDIA_PATH = /^\/api\/media\/([0-9a-f]{64})$/;
 const CACHE = "public, max-age=31536000, immutable";
-
-/** Reads the body but stops as soon as it is over the cap. */
-async function readCapped(req: Request): Promise<Uint8Array<ArrayBuffer>> {
-  const len = Number(req.headers.get("content-length") ?? "0");
-  if (len > MAX_PHOTO_BYTES) throw new ApiError(413, "Photo is too big");
-  if (!req.body) return new Uint8Array(0);
-  const reader = req.body.getReader();
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_PHOTO_BYTES) {
-      await reader.cancel().catch(() => {});
-      throw new ApiError(413, "Photo is too big");
-    }
-    parts.push(value);
-  }
-  const out = new Uint8Array(size);
-  let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.byteLength;
-  }
-  return out;
-}
 
 /** Mime type from the first bytes, or null when the file isn't a WebP or JPEG. */
 function sniff(b: Uint8Array): "image/webp" | "image/jpeg" | null {
@@ -59,7 +32,7 @@ async function upload(req: Request, env: Env): Promise<Response> {
   if (admin.role !== "super" && admin.role !== "staff") throw new ApiError(403, "This isn't part of your panel.");
   const type = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (type !== "image/webp" && type !== "image/jpeg") throw new ApiError(400, "That file isn't a photo");
-  const bytes = await readCapped(req);
+  const bytes = await readCapped(req, MAX_PHOTO_BYTES, "Photo is too big");
   const mime = sniff(bytes);
   if (!mime) throw new ApiError(400, "That file isn't a photo");
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
