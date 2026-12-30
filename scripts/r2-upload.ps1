@@ -18,6 +18,10 @@ function Invoke-Wrangler {
 }
 
 Invoke-Wrangler login
+if ($LASTEXITCODE -ne 0) {
+  Write-Host 'Sign-in did not finish. Click Allow in the browser within 2 minutes and run this again.' -ForegroundColor Red
+  exit 1
+}
 $code = 1
 try {
   $who = Invoke-Wrangler whoami | Out-String
