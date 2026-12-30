@@ -5,7 +5,9 @@
  *                  and a page path with a trailing slash is redirected (308) to the path without it
  *  - /vk-admin/<page>  plain 404 unless the request has a live admin session (the login page /vk-admin is open)
  *  - pages go to OpenNext, whose cache interception answers HTML, RSC and segment prefetches from the
- *    prerendered cache in static assets, so the Next.js server is not loaded (open-next.config.ts)
+ *    prerendered cache in static assets, so the Next.js server is not loaded (open-next.config.ts).
+ *    The copy OpenNext gets has no cookie, next-action or x-prerender-revalidate header: each of them
+ *    would make it load the server, and no page reads them
  * Every response gets the security headers; API and admin pages are never cached, and the open pages
  * are `private, no-cache` (no shared caches).
  */
@@ -80,6 +82,13 @@ async function api(req: Request, env: Env, ctx: Ctx, path: string): Promise<Resp
   }
 }
 
+/** The page request as OpenNext gets it, without the headers that make it skip the prerendered cache. */
+function forNext(req: Request): Request {
+  const copy = new Request(req);
+  for (const h of ["cookie", "next-action", "x-prerender-revalidate"]) copy.headers.delete(h);
+  return copy;
+}
+
 export async function handleFetch(req: Request, env: Env, ctx: Ctx, next: NextHandler): Promise<Response> {
   const path = new URL(req.url).pathname;
   if (path.startsWith("/api/")) {
@@ -100,11 +109,11 @@ export async function handleFetch(req: Request, env: Env, ctx: Ctx, next: NextHa
   }
   if (path.startsWith("/vk-admin/")) {
     const admin = await getAdmin(env, req);
-    const res = admin ? await next.fetch(req, env, ctx) : notFoundPage();
+    const res = admin ? await next.fetch(forNext(req), env, ctx) : notFoundPage();
     return withSecurityHeaders(res, { noStore: true });
   }
   // Open pages (/, /catalogue, /vk-admin): no shared caching; browsers check again after a deploy.
-  return withSecurityHeaders(await next.fetch(req, env, ctx), { noStore: false, cache: "private, no-cache" });
+  return withSecurityHeaders(await next.fetch(forNext(req), env, ctx), { noStore: false, cache: "private, no-cache" });
 }
 
 export async function handleScheduled(c: Scheduled, env: Env): Promise<void> {

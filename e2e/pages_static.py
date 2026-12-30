@@ -68,6 +68,13 @@ with sync_playwright() as p:
     s, h, b = get(adm, "/vk-admin/sales", TREE)
     ok(s == 200 and h.get("x-opennext-cache") == "HIT", f"segment prefetch /_tree /vk-admin/sales signed in -> HIT ({s})")
 
+    # Request headers that would make OpenNext skip its cache and load the Next.js server are dropped.
+    skip = [{"next-action": "x"}, {"x-prerender-revalidate": "x"}]
+    for ctx, path, headers in [(anon, path, h) for path in ("/", "/catalogue") for h in skip + [{"cookie": "__prerender_bypass=x"}]] + [
+            (adm, "/vk-admin/sales", h) for h in skip]:
+        s, h, b = get(ctx, path, headers)
+        ok(s == 200 and h.get("x-opennext-cache") == "HIT", f"GET {path} with {next(iter(headers))} -> 200 HIT ({s} {h.get('x-opennext-cache')})")
+
     # Unknown paths: the Worker's 404, Next.js not involved (no x-opennext-cache).
     for ctx, label in ((anon, "no session"), (adm, "signed in")):
         for path in ("/nope", "/vk-admin/nope", "/_next/static/missing.js", "/vk-admin/%73ales", "/Catalogue"):
