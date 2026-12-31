@@ -7,37 +7,73 @@
  *  - neither: 401 {ended: 'admin' | 'expired' | null} so the page can explain why
  * cs = the meta cat_seq the browser already has; when unchanged the answer is
  * {same: true, session} (the session part carries extra time the Super Admin added).
+ *
+ * The database builds each product as JSON text and the Worker only joins them: building
+ * them in JavaScript passed the free plan's 10 ms CPU at a few hundred products.
  */
 import { CORE_CATEGORIES } from "../../lib/admin/model";
 import { defaultSettings } from "../../lib/settings";
-import type { Catalogue, CatalogueProduct, CustomerType, ProductSpec, SiteSettings } from "../../lib/types";
+import type { Catalogue, CustomerType, SiteSettings } from "../../lib/types";
 import type { Env } from "../cf";
 import { json } from "../http";
 import { endedWhy, getAdmin, getCustomer, isLive } from "../session";
 
 const NEW_FOR_DAYS = 7;
 const TYPES: CustomerType[] = ["wholesale", "reseller", "regular"];
+const PRICE_COLUMN: Record<CustomerType, string> = { wholesale: "price_wholesale", reseller: "price_reseller", regular: "price_regular" };
 
-interface ProductRow {
-  id: string;
-  code: string;
-  name: string;
-  brand_id: string;
-  category_ids: string;
-  price_wholesale: number;
-  price_reseller: number;
-  price_regular: number;
-  photos: string;
-  specs: string;
-  created_at: number;
-}
+/** The most photos and categories/details product.save stores (actions/products.ts), so positions 0..n-1 cover every list. */
+const MAX_PHOTOS = 8;
+const MAX_ITEMS = 10;
+const NO_PHOTO = `'["/brand/vk-dark.png"]'`;
 
-function parse<T>(text: string, fallback: T): T {
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return fallback;
-  }
+/** The name for an id in the {id: name} JSON object `map`, or 'Removed'. */
+const named = (map: string, idSql: string) => `COALESCE(json_extract(${map}, '$."' || ${idSql} || '"'), 'Removed')`;
+
+/**
+ * SQL for a JSON array of item(path) for positions 0..n-1, where item gives JSON text or NULL to skip.
+ * Positions instead of json_each: D1 counts every json_each row as a row read.
+ */
+const jsonList = (n: number, item: (path: string, i: number) => string) =>
+  `json('[' || substr(${Array.from({ length: n }, (_, i) => `COALESCE(',' || ${item(`'$[${i}]'`, i)}, '')`).join(" || ")}, 2) || ']')`;
+
+/**
+ * One row per visible product, newest first: j = the CatalogueProduct (lib/types.ts) as JSON,
+ * b and c = its brand id and category ids for the filter lists. ?1 = now.
+ * `preview` adds allPrices (admins only). Only constants are interpolated.
+ */
+function productsSql(price: string, preview: boolean): string {
+  const categories = jsonList(MAX_ITEMS, (at) =>
+    `CASE WHEN json_type(p.cats, ${at}) IS NOT NULL THEN json_quote(${named("p.cm", `json_extract(p.cats, ${at})`)}) END`);
+  // Details with a blank value are left out. The trim characters are the whitespace a value could hold.
+  const specs = jsonList(MAX_ITEMS, (at, i) =>
+    `CASE WHEN json_type(p.specs, '$[${i}].value') = 'text' AND trim(json_extract(p.specs, '$[${i}].value'), char(9, 10, 11, 12, 13, 32, 160)) <> ''
+     THEN json_extract(p.specs, ${at}) END`);
+  const photos = jsonList(MAX_PHOTOS, (at, i) =>
+    `CASE WHEN json_type(p.photos, ${at}) IS NOT NULL
+     THEN json_object('src', json_extract(p.photos, ${at}), 'alt', p.brand || ' ' || p.name || ', photo ${i + 1}') END`);
+  // LIMIT -1 OFFSET 0 keeps SQLite from merging p into the outer query, which would read the
+  // brand and category names again for every use.
+  return `WITH p AS (SELECT id, code, name, brand_id, price_wholesale, price_reseller, price_regular, created_at,
+    ${named("(SELECT json_group_object(id, name) FROM brands)", "brand_id")} AS brand,
+    (SELECT json_group_object(id, name) FROM categories) AS cm,
+    CASE WHEN json_valid(category_ids) THEN category_ids ELSE '[]' END AS cats,
+    CASE WHEN json_valid(specs) THEN specs ELSE '[]' END AS specs,
+    CASE WHEN NOT json_valid(photos) THEN ${NO_PHOTO} WHEN json_array_length(photos) > 0 THEN photos ELSE ${NO_PHOTO} END AS photos
+    FROM products WHERE hidden = 0 ORDER BY created_at DESC LIMIT -1 OFFSET 0)
+  SELECT p.brand_id AS b, p.cats AS c, json_object(
+    'id', p.id, 'code', p.code, 'name', p.name,
+    'brand', p.brand,
+    'category', ${named("p.cm", "json_extract(p.cats, '$[0]')")},
+    'categories', ${categories},
+    'price', p.${price},
+    'soldOut', json(CASE WHEN COALESCE((SELECT SUM(s.qty) FROM stock AS s WHERE s.product_id = p.id), 0) <= 0 THEN 'true' ELSE 'false' END),
+    'isNew', json(CASE WHEN ?1 - p.created_at <= ${NEW_FOR_DAYS * 86_400_000} THEN 'true' ELSE 'false' END),
+    'addedAt', p.created_at,
+    'specs', ${specs},
+    'photos', ${photos}${preview ? ",\n    'allPrices', json_object('wholesale', p.price_wholesale, 'reseller', p.price_reseller, 'regular', p.price_regular)" : ""}
+  ) AS j
+  FROM p`;
 }
 
 async function catalogue(req: Request, env: Env): Promise<Response> {
@@ -51,7 +87,6 @@ async function catalogue(req: Request, env: Env): Promise<Response> {
   } else if (!(await getAdmin(env, req, now))) {
     return json({ ended: endedWhy(cust, now) }, 401);
   }
-  const preview = tier === null;
 
   const csParam = new URL(req.url).searchParams.get("cs");
   const known = csParam !== null && /^\d{1,15}$/.test(csParam) ? Number(csParam) : null;
@@ -60,64 +95,42 @@ async function catalogue(req: Request, env: Env): Promise<Response> {
     if (m && m.v === known) return json({ same: true, cs: m.v, session });
   }
 
-  const [metaR, productsR, brandsR, categoriesR, stockR, settingsR] = await env.DB.batch([
+  const [metaR, productsR, brandsR, categoriesR, settingsR] = await env.DB.batch([
     env.DB.prepare("SELECT v FROM meta WHERE k = 'cat_seq'"),
-    env.DB.prepare(
-      `SELECT id, code, name, brand_id, category_ids, price_wholesale, price_reseller, price_regular, photos, specs, created_at
-       FROM products WHERE hidden = 0 ORDER BY created_at DESC`,
-    ),
+    env.DB.prepare(productsSql(PRICE_COLUMN[tier ?? "regular"], tier === null)).bind(now),
     env.DB.prepare("SELECT id, name FROM brands"),
     env.DB.prepare("SELECT id, name FROM categories ORDER BY rowid"),
-    env.DB.prepare("SELECT product_id, SUM(qty) AS total FROM stock GROUP BY product_id"),
     env.DB.prepare("SELECT k, v FROM settings"),
   ]);
 
+  const rows = productsR.results as unknown as { b: string; c: string; j: string }[];
   const brandName = new Map((brandsR.results as { id: string; name: string }[]).map((b) => [b.id, b.name]));
   const cats = categoriesR.results as { id: string; name: string }[];
   const catName = new Map(cats.map((c) => [c.id, c.name]));
-  const total = new Map((stockR.results as { product_id: string; total: number }[]).map((s) => [s.product_id, Number(s.total) || 0]));
   const nameOf = (m: Map<string, string>, id: string) => m.get(id) ?? "Removed";
 
-  const products: CatalogueProduct[] = (productsR.results as unknown as ProductRow[]).map((p) => {
-    const brand = nameOf(brandName, p.brand_id);
-    const categoryIds = parse<string[]>(p.category_ids, []);
-    const photos = parse<string[]>(p.photos, []);
-    const prices: Record<CustomerType, number> = { wholesale: p.price_wholesale, reseller: p.price_reseller, regular: p.price_regular };
-    const out: CatalogueProduct = {
-      id: p.id,
-      code: p.code,
-      name: p.name,
-      brand,
-      category: nameOf(catName, categoryIds[0] ?? ""),
-      categories: categoryIds.map((id) => nameOf(catName, id)),
-      price: prices[tier ?? "regular"],
-      soldOut: (total.get(p.id) ?? 0) <= 0,
-      isNew: now - p.created_at <= NEW_FOR_DAYS * 86_400_000,
-      addedAt: p.created_at,
-      specs: parse<ProductSpec[]>(p.specs, []).filter((s) => s && typeof s.value === "string" && s.value.trim()),
-      photos: (photos.length ? photos : ["/brand/vk-dark.png"]).map((src, i) => ({ src, alt: `${brand} ${p.name}, photo ${i + 1}` })),
-    };
-    if (preview) out.allPrices = prices;
-    return out;
-  });
-
-  const usedCats = new Set(products.flatMap((p) => p.categories));
-  const usedBrands = new Set(products.map((p) => p.brand));
+  const usedBrands = new Set(rows.map((r) => nameOf(brandName, r.b)));
+  const usedCats = new Set([...new Set(rows.map((r) => r.c))].flatMap((c) => (JSON.parse(c) as string[]).map((id) => nameOf(catName, id))));
   // Unisex, Men, Women and Premium Range always show, in that order. Other categories show once a watch uses them.
   const names = cats.map((c) => c.name);
   const core = CORE_CATEGORIES.filter((n) => names.includes(n));
   const others = names.filter((n) => !CORE_CATEGORIES.includes(n) && usedCats.has(n));
-  const result: Catalogue = {
+  const filters: Omit<Catalogue, "products"> = {
     categories: [...core, ...others],
     brands: [...brandName.values()].filter((n) => usedBrands.has(n)).sort(),
-    products,
   };
 
   const settings: SiteSettings = { ...defaultSettings };
   for (const r of settingsR.results as { k: string; v: string }[]) if (r.k in settings) settings[r.k as keyof SiteSettings] = r.v;
   const cs = (metaR.results[0] as { v: number } | undefined)?.v ?? 0;
 
-  return json({ cs, catalogue: result, session, settings });
+  // {cs, catalogue: {categories, brands, products}, session, settings}. The products are JSON
+  // text already, so they are joined in as they are.
+  const body =
+    `{"cs":${JSON.stringify(cs)},"catalogue":${JSON.stringify(filters).slice(0, -1)},` +
+    `"products":[${rows.map((r) => r.j).join(",")}]},` +
+    `"session":${JSON.stringify(session)},"settings":${JSON.stringify(settings)}}`;
+  return new Response(body, { headers: { "content-type": "application/json; charset=utf-8" } });
 }
 
 export const catalogueRoutes = {

@@ -246,6 +246,29 @@ def people(p):
     r = enter(res, code_of("reseller"), "Reseller Test", MOB_RES)
     ok(r.status == 200, f"reseller enters ({r.status})")
     res_session = (r.json or {}).get("sessionId")
+
+    # An odd product: a deleted category between two others, quotes and a rupee sign, no photos, a blank detail.
+    d1(
+        "UPDATE meta SET v = v + 1 WHERE k = 'cat_seq'; "
+        "INSERT INTO products (id, code, name, brand_id, category_ids, price_wholesale, price_reseller, price_regular, photos, specs, hidden, created_at, ver) VALUES "
+        "('e2e-p4', 'E2E-4', 'Quote ' || char(34) || 'Q' || char(34) || ' ' || char(8377), 'e2e-b1', "
+        "json_array('cat-premium-range', 'e2e-gone', 'cat-men'), 10, 20, 30, '[]', "
+        "json_array(json_object('label', 'Dial', 'value', '  '), json_object('label', 'Strap', 'value', 'Steel')), 0, "
+        f"{int(time.time() * 1000)}, 0)"
+    )
+    odd = api(res, "GET", "/api/catalogue", origin=None)
+    odd_prods = {x["id"]: x for x in (odd.json or {}).get("catalogue", {}).get("products", [])}
+    p4 = odd_prods.get("e2e-p4", {})
+    name4 = 'Quote "Q" \u20b9'
+    ok(p4.get("categories") == ["Premium Range", "Removed", "Men"] and p4.get("category") == "Premium Range",
+       f"categories keep their order and a deleted one shows as Removed ({p4.get('categories')})")
+    ok(p4.get("name") == name4 and p4.get("photos") == [{"src": "/brand/vk-dark.png", "alt": f"E2E Brand {name4}, photo 1"}],
+       f"quotes and the rupee sign survive; without photos the fallback photo and its alt text ({p4.get('photos')})")
+    ok(p4.get("specs") == [{"label": "Strap", "value": "Steel"}], f"a blank detail is left out ({p4.get('specs')})")
+    ok(p4.get("soldOut") is True and p4.get("isNew") is True and odd_prods.get("e2e-p1", {}).get("isNew") is False,
+       f"soldOut and isNew are true/false ({p4.get('soldOut')!r}, {p4.get('isNew')!r})")
+    d1("DELETE FROM products WHERE id = 'e2e-p4'; UPDATE meta SET v = v + 1 WHERE k = 'cat_seq'")
+
     cat = api(res, "GET", "/api/catalogue", origin=None)
     prods = {x["id"]: x for x in (cat.json or {}).get("catalogue", {}).get("products", [])}
     ok(cat.status == 200 and "e2e-p1" in prods and prods["e2e-p1"]["price"] == 1500, f"reseller catalogue shows price_reseller ({prods.get('e2e-p1', {}).get('price')})")
