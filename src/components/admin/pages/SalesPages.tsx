@@ -84,6 +84,7 @@ export function SalesPage() {
       .filter((x) => !s || `${x.no} ${x.customerName} ${x.mobile}`.toLowerCase().includes(s))
       .sort((a, b) => b.at - a.at);
   }, [inRange, status, q]);
+  const names = useMemo(() => new Map<string, string>(db?.products.map((p) => [p.id, p.name])), [db]);
 
   if (!db) return null;
   const net = (s: Sale) => saleNet(db, s);
@@ -146,7 +147,7 @@ export function SalesPage() {
                     <span className="block text-xs font-semibold text-slate">{TYPE_LABEL[s.customerType]}</span>
                   </span>
                   <span className="order-last col-span-2 truncate text-xs font-semibold text-slate sm:order-none sm:col-span-1 sm:text-sm">
-                    {s.items.map((i) => `${db.products.find((p) => p.id === i.productId)?.name ?? "Deleted"} × ${i.qty}`).join(", ")}
+                    {s.items.map((i) => `${names.get(i.productId) ?? "Deleted"} × ${i.qty}`).join(", ")}
                   </span>
                   <span className="justify-self-end sm:order-none"><PaymentBadge s={s} /></span>
                   <span className="justify-self-end text-sm font-extrabold sm:text-right">{formatPrice(net(s))}</span>
@@ -627,6 +628,8 @@ export function ReturnsPage() {
   const db = useDB();
   const [isNew, setIsNew] = useOpenFromQuery();
   const [range, setRange] = useState<Range>("30");
+  const names = useMemo(() => new Map<string, string>(db?.products.map((p) => [p.id, p.name])), [db]);
+  const salesById = useMemo(() => new Map<string, Sale>(db?.sales.map((s) => [s.id, s])), [db]);
   if (!db) return null;
   const list = [...db.returns].filter((r) => r.at >= since(range)).sort((a, b) => b.at - a.at);
   return (
@@ -647,7 +650,7 @@ export function ReturnsPage() {
         ) : (
           <ul className="divide-y divide-line">
             {list.map((r) => {
-              const sale = db.sales.find((s) => s.id === r.saleId);
+              const sale = salesById.get(r.saleId);
               return (
                 <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 sm:px-5">
                   <span className="min-w-0 flex-1">
@@ -656,7 +659,7 @@ export function ReturnsPage() {
                       <Badge>Sale #{sale?.no ?? "?"}</Badge>
                     </span>
                     <span className="mt-0.5 block text-sm font-semibold text-slate">
-                      {sale?.customerName} · {r.items.map((i) => `${db.products.find((p) => p.id === i.productId)?.name ?? "Deleted"} × ${i.qty}`).join(", ")}
+                      {sale?.customerName} · {r.items.map((i) => `${names.get(i.productId) ?? "Deleted"} × ${i.qty}`).join(", ")}
                     </span>
                     <span className="block text-xs font-semibold text-slate">
                       {fmtDateTime(r.at)} · {r.reason || "No reason"} · {r.refundModeId ? `refund by ${nameOf(db.paymentModes, r.refundModeId)}` : "no refund (sale not paid)"}
