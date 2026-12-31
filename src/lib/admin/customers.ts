@@ -82,8 +82,40 @@ export interface CustomerStats {
 
 const monthFmt = new Intl.DateTimeFormat("en-IN", { month: "short" });
 
+let labels: { month: string; months: { key: string; label: string }[] } = { month: "", months: [] };
+/** The last 12 calendar months, oldest first; formatted once per current month. */
+function lastMonths(now: number) {
+  const cur = new Date(now);
+  const month = `${cur.getFullYear()}-${cur.getMonth()}`;
+  if (labels.month !== month) {
+    const months = Array.from({ length: 12 }, (_, i) => {
+      const m = new Date(cur.getFullYear(), cur.getMonth() - 11 + i, 1);
+      return { key: `${m.getFullYear()}-${m.getMonth()}`, label: monthFmt.format(m) };
+    });
+    labels = { month, months };
+  }
+  return labels.months;
+}
+
+/** Each customer's sales, grouped once per synced sales list (each sync makes a new array). */
+const salesByCustomer = new WeakMap<DB["sales"], Map<string, Sale[]>>();
+function salesOf(d: DB, customerId: string): Sale[] {
+  let by = salesByCustomer.get(d.sales);
+  if (!by) {
+    by = new Map();
+    for (const s of d.sales) {
+      if (!s.customerId) continue;
+      const list = by.get(s.customerId);
+      if (list) list.push(s);
+      else by.set(s.customerId, [s]);
+    }
+    salesByCustomer.set(d.sales, by);
+  }
+  return by.get(customerId) ?? [];
+}
+
 export function customerStats(d: DB, customerId: string, now = Date.now()): CustomerStats {
-  const orders = d.sales.filter((s) => s.customerId === customerId).sort((a, b) => b.at - a.at);
+  const orders = [...salesOf(d, customerId)].sort((a, b) => b.at - a.at);
   let spent = 0;
   let outstanding = 0;
   for (const s of orders) {
@@ -94,15 +126,11 @@ export function customerStats(d: DB, customerId: string, now = Date.now()): Cust
   const asc = [...orders].reverse();
   const gaps = asc.slice(1).map((s, i) => (s.at - asc[i].at) / DAY);
   const firstAt = asc[0]?.at ?? null;
-  const months: MonthPoint[] = [];
-  const cur = new Date(now);
-  for (let k = 11; k >= 0; k--) {
-    const m = new Date(cur.getFullYear(), cur.getMonth() - k, 1);
-    months.push({ key: `${m.getFullYear()}-${m.getMonth()}`, label: monthFmt.format(m), spend: 0, orders: 0 });
-  }
+  const months: MonthPoint[] = lastMonths(now).map((m) => ({ ...m, spend: 0, orders: 0 }));
   for (const s of orders) {
     const x = new Date(s.at);
-    const p = months.find((mm) => mm.key === `${x.getFullYear()}-${x.getMonth()}`);
+    const key = `${x.getFullYear()}-${x.getMonth()}`;
+    const p = months.find((mm) => mm.key === key);
     if (p) {
       p.spend += saleNet(d, s);
       p.orders += 1;

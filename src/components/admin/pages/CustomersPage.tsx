@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Building2, CalendarClock, Pencil, Phone, Plus, Repeat2, ShoppingBag, Trash2, UserRound } from "lucide-react";
 import { useAdminSession } from "@/lib/admin/auth";
 import { customerStats, type CustomerStats } from "@/lib/admin/customers";
-import { bounds } from "@/lib/admin/money";
+import { bounds, saleNet } from "@/lib/admin/money";
 import { act } from "@/lib/admin/api";
 import { fmtAgo, fmtDate, fmtDateTime, isLive, nameOf, useDB, type Customer } from "@/lib/admin/db";
 import { formatPrice } from "@/lib/catalogue";
@@ -48,12 +48,18 @@ export function CustomersPage() {
         : a.c.name.localeCompare(b.c.name),
       );
   }, [db, q, type, sort]);
+  // Every customer's unpaid amount: the same total as adding up customerStats(c).outstanding,
+  // without building each one's history.
+  const owed = useMemo(() => {
+    if (!db) return 0;
+    const ids = new Set(db.customers.map((c) => c.id));
+    return db.sales.reduce((a, s) => (s.paymentStatus === "unpaid" && s.customerId && ids.has(s.customerId) ? a + saleNet(db, s) : a), 0);
+  }, [db]);
 
   if (!db) return null;
   const isSuper = me?.role === "super";
   const online = new Set(db.sessions.filter((s) => s.kind === "customer" && isLive(s, now) && s.customerId).map((s) => s.customerId));
   const month = bounds("month", now);
-  const owed = db.customers.reduce((a, c) => a + customerStats(db, c.id).outstanding, 0);
   const open = db.customers.find((c) => c.id === openId) ?? null;
 
   return (

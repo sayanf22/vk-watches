@@ -28,7 +28,17 @@ export const ACCOUNT_GROUP_LABEL = { cash: "Cash", bank: "Bank", wallet: "Wallet
 
 const sum = (items: { qty: number; rate: number }[]) => items.reduce((a, i) => a + i.qty * i.rate, 0);
 export const saleTotal = (s: Pick<Sale, "items">) => sum(s.items);
-export const returnedValue = (d: DB, saleId: string) => d.returns.filter((r) => r.saleId === saleId).reduce((a, r) => a + sum(r.items), 0);
+/** Returned value per sale id, built once per synced returns list (each sync makes a new array). */
+const returnedBySale = new WeakMap<DB["returns"], Map<string, number>>();
+export function returnedValue(d: DB, saleId: string): number {
+  let by = returnedBySale.get(d.returns);
+  if (!by) {
+    by = new Map();
+    for (const r of d.returns) by.set(r.saleId, (by.get(r.saleId) ?? 0) + sum(r.items));
+    returnedBySale.set(d.returns, by);
+  }
+  return by.get(saleId) ?? 0;
+}
 /** What the customer really owes / paid for this sale after returns. */
 export const saleNet = (d: DB, s: Sale) => Math.max(0, saleTotal(s) - returnedValue(d, s.id));
 

@@ -490,7 +490,7 @@ export function Thumb({ src, className = "" }: { src?: string; className?: strin
     <span className={`block shrink-0 overflow-hidden rounded-xl bg-paper ${className}`}>
       {src && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" className="size-full object-cover" />
+        <img src={src} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
       )}
     </span>
   );
