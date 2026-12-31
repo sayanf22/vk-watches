@@ -588,6 +588,48 @@ def move_rows(pid):
     return d1(f"SELECT qty, reason, warehouse_id, by_line, note FROM stock_moves WHERE product_id='{pid}' ORDER BY at, rowid")
 
 
+def photo_cleanup(st, anon, webp, pid_hash, brand):
+    """Re-uploading renews a photo's date, and the daily clean-up gets past any number of used photos."""
+    def row():
+        return d1(f"SELECT created_at, hex(bytes) AS hex, mime, size FROM photos WHERE id = '{pid_hash}'", db="vk-watches-media")[0]
+
+    before = row()
+    d1(f"UPDATE photos SET created_at = 1 WHERE id = '{pid_hash}'", db="vk-watches-media")
+    r = upload(st, webp)
+    after = row()
+    ok(r.status == 200 and after["created_at"] >= before["created_at"], f"uploading an existing photo again renews its date ({after['created_at']})")
+    ok((after["hex"], after["mime"], after["size"]) == (before["hex"], before["mime"], before["size"]), "its bytes, type and size are unchanged")
+
+    # 200 old photos used by 25 products (8 each), then one unused photo that is newer than them.
+    d1(
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199) "
+        "INSERT INTO photos (id, mime, bytes, size, created_at) SELECT printf('e2eclean%056d', i), 'image/webp', X'00', 1, 1 FROM n; "
+        "INSERT INTO photos (id, mime, bytes, size, created_at) VALUES ('e2eunused', 'image/webp', X'00', 1, 2)",
+        db="vk-watches-media",
+    )
+    d1(
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199) "
+        "INSERT INTO products (id, code, name, brand_id, category_ids, price_wholesale, price_reseller, price_regular, photos, created_at) "
+        "SELECT printf('e2e-clean-%02d', i / 8), printf('E2EP-CL%02d', i / 8), 'Clean-up', "
+        f"'{brand}', json_array('cat-men'), 1, 1, 1, json_group_array(printf('/api/media/e2eclean%056d', i)), 0 FROM n GROUP BY i / 8"
+    )
+    at = int(time.time() // 86400 * 86400 + 20 * 3600 + 60) * 1000
+    cron = anon.fetch(BASE + f"/cdn-cgi/local/scheduled?cron=*/15+*+*+*+*&time={at}")
+    ok(cron.status == 200, f"the daily clean-up run ({cron.status})")
+
+    def left(where):
+        return d1(f"SELECT COUNT(*) AS n FROM photos WHERE {where}", db="vk-watches-media")[0]["n"]
+
+    for _ in range(5):
+        if not left("id = 'e2eunused'"):
+            break
+        time.sleep(1)
+    ok(left("id = 'e2eunused'") == 0, "the unused photo after 200 used ones is deleted")
+    ok(left("id LIKE 'e2eclean%'") == 200 and left(f"id = '{pid_hash}'") == 1, "used and recently uploaded photos stay")
+    d1("DELETE FROM products WHERE id LIKE 'e2e-clean-%'")
+    d1("DELETE FROM photos WHERE id LIKE 'e2eclean%'", db="vk-watches-media")
+
+
 def products_setup():
     ids = "(SELECT id FROM products WHERE code LIKE 'E2EP-%')"
     d1(
@@ -661,6 +703,9 @@ def products(p):
     r = act(st, "brand.add", {"name": "E2E Maker"})
     ok(r.status == 200, "staff adds a brand")
     brand = r.json.get("id")
+
+    photo_cleanup(st, anon, webp, pid_hash, brand)
+
     before_no = d1("SELECT v FROM meta WHERE k = 'product_no'")[0]["v"]
     base = {
         "name": "E2E Navigator",

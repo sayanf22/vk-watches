@@ -5,7 +5,7 @@
  *
  *  POST /api/admin/media   raw WebP or JPEG body (the panel resizes first), Super Admin and Staff.
  *                          Max 1,500,000 bytes, checked by magic bytes, id = SHA-256 of the bytes,
- *                          so the same photo uploaded twice is stored once. Answers {id, url}.
+ *                          so the same photo uploaded twice is stored once (its date is renewed). Answers {id, url}.
  *  GET  /api/media/<id>    public, no session (the id is an unguessable content hash).
  *                          Cached for a year; If-None-Match with the id answers 304 without D1.
  */
@@ -50,8 +50,11 @@ async function upload(req: Request, env: Env): Promise<Response> {
     if (!res?.ok) throw await storageError(res);
     await res.body?.cancel();
   }
+  // The same photo again keeps its row but renews its date, so the clean-up (see cron.ts)
+  // can't delete it while the product form that just uploaded it is still open.
   const insert = env.MEDIA.prepare(
-    `INSERT OR IGNORE INTO photos (id, mime, size, created_at, bytes) VALUES (?1, ?2, ?3, ?4, ${store ? "X''" : "?5"})`,
+    `INSERT INTO photos (id, mime, size, created_at, bytes) VALUES (?1, ?2, ?3, ?4, ${store ? "X''" : "?5"})
+     ON CONFLICT(id) DO UPDATE SET created_at = excluded.created_at`,
   );
   const row = [id, mime, bytes.byteLength, Date.now()];
   await (store ? insert.bind(...row) : insert.bind(...row, bytes)).run();

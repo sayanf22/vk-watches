@@ -27,20 +27,22 @@ async function expireSessions(env: Env, now: number): Promise<void> {
 /**
  * Once a day (the 20:00-20:14 UTC run, 01:30 India time): deletes up to 50 photos that
  * no product uses and that are older than 1 day (a photo uploaded in a form that is
- * still open is newer than that).
+ * still open is newer than that; uploading an existing photo again renews its date).
  */
 export async function cleanupMedia(env: Env, now: number): Promise<void> {
   const d = new Date(now);
   if (d.getUTCHours() !== 20 || d.getUTCMinutes() >= 15) return;
-  const [used, old] = await Promise.all([
-    // '/api/media/' is 11 characters, so the id starts at character 12.
-    env.DB.prepare("SELECT DISTINCT substr(j.value, 12) AS id FROM products, json_each(products.photos) AS j").all<{ id: string }>(),
-    env.MEDIA.prepare("SELECT id, length(bytes) AS stored FROM photos WHERE created_at < ?1 ORDER BY created_at LIMIT 200")
-      .bind(now - 86_400_000)
-      .all<{ id: string; stored: number }>(),
-  ]);
-  const keep = new Set(used.results.map((r) => r.id));
-  const drop = old.results.filter((r) => !keep.has(r.id)).slice(0, 50);
+  // Every used photo id as one JSON value, so the database filters them out before the limit.
+  // '/api/media/' is 11 characters, so the id starts at character 12.
+  const used = await env.DB.prepare(
+    "SELECT json_group_array(DISTINCT substr(j.value, 12)) AS ids FROM products, json_each(products.photos) AS j",
+  ).first<{ ids: string }>();
+  const { results: drop } = await env.MEDIA.prepare(
+    `SELECT id, length(bytes) AS stored FROM photos
+     WHERE created_at < ?1 AND id NOT IN (SELECT value FROM json_each(?2)) ORDER BY created_at LIMIT 50`,
+  )
+    .bind(now - 86_400_000, used?.ids ?? "[]")
+    .all<{ id: string; stored: number }>();
   const store = drop.some((p) => !p.stored) ? r2Store(env) : null;
   const gone: string[] = [];
   let remote = 0;
@@ -50,9 +52,14 @@ export async function cleanupMedia(env: Env, now: number): Promise<void> {
     } else if (store && remote < 20) {
       // Each R2 delete is a subrequest; the free plan allows 50 per run.
       remote++;
-      const res = await store.del(p.id);
-      if (res.ok || res.status === 404) gone.push(p.id);
-      await res.body?.cancel();
+      try {
+        const res = await store.del(p.id);
+        if (res.ok || res.status === 404) gone.push(p.id);
+        await res.body?.cancel();
+      } catch (e) {
+        // It stays listed and is tried again the next day.
+        console.error("R2 delete failed", p.id, e);
+      }
     }
   }
   if (!gone.length) return;
@@ -73,9 +80,24 @@ export async function cleanupCounters(env: Env, now: number): Promise<void> {
 
 export async function handleScheduled(c: Scheduled, env: Env): Promise<void> {
   const now = Date.now();
-  await expireSessions(env, now);
-  // Due repeating money entries (max 20 per run, one batch).
-  await runDue(env, now);
-  await cleanupMedia(env, c.scheduledTime || now);
-  await cleanupCounters(env, c.scheduledTime || now);
+  const at = c.scheduledTime || now;
+  // Each job runs on its own, so one failure doesn't skip the others. The first error is
+  // thrown at the end so the run still shows as failed.
+  const jobs: [string, () => Promise<unknown>][] = [
+    ["expire sessions", () => expireSessions(env, now)],
+    // Due repeating money entries (max 20 per run, one batch).
+    ["repeating entries", () => runDue(env, now)],
+    ["photo clean-up", () => cleanupMedia(env, at)],
+    ["counter clean-up", () => cleanupCounters(env, at)],
+  ];
+  const errors: unknown[] = [];
+  for (const [name, job] of jobs) {
+    try {
+      await job();
+    } catch (e) {
+      console.error(`Cron job failed: ${name}`, e);
+      errors.push(e);
+    }
+  }
+  if (errors.length) throw errors[0];
 }
