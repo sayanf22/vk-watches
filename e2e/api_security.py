@@ -188,7 +188,8 @@ with sync_playwright() as p:
     ok(dval.startswith("super.") and len(dval.split(".")) == 3, f"device cookie is bound to the user id ({dval[:20]}...)")
     r = act_(dev, "team.create", {"name": "E2E Sec Staff", "login": "e2e-sec-staff", "role": "staff", "password": "E2e-Sec-Pass-1"})
     ok(r.status == 200, f"made a staff login for the device check ({r.status})")
-    r = api(request_context(p), "POST", "/api/auth/login", {"login": "e2e-sec-staff", "password": "E2e-Sec-Pass-1"})
+    st = request_context(p)
+    r = api(st, "POST", "/api/auth/login", {"login": "e2e-sec-staff", "password": "E2e-Sec-Pass-1"})
     sval = cookie(r, "__Host-vk_d").split(";", 1)[0].split("=", 1)[-1]
     ok(r.status == 200 and bool(sval), "the staff sign-in gets its own device cookie")
     now_ms = int(time.time() * 1000)
@@ -208,6 +209,31 @@ with sync_playwright() as p:
     r = login_with_cookie(p, SUPER, NEW_PW, f"__Host-vk_d={sval}")
     ok(r.status == 429, f"another login's device cookie does not open the Super Admin's lock ({r.status})")
     sid = d1("SELECT id FROM users WHERE login = 'e2e-sec-staff'")[0]["id"]
+
+    # A device cookie only counts while the password it was issued under is unchanged.
+    def behind_lock(password, value):
+        """Status of a sign-in with this device cookie while the staff login's cross-IP lock is on."""
+        d1("INSERT OR REPLACE INTO auth_failures (key, count, first_at, locked_until) "
+           f"VALUES ('login-all:e2e-sec-staff', 0, {now_ms}, {now_ms + 3_600_000})")
+        r = login_with_cookie(p, "e2e-sec-staff", password, f"__Host-vk_d={value}")
+        if r.status == 429 and (r.json or {}).get("retryInSeconds") == 60:  # the local 20-a-minute limit
+            time.sleep(62)
+            r = login_with_cookie(p, "e2e-sec-staff", password, f"__Host-vk_d={value}")
+        return r.status
+
+    s = behind_lock("E2e-Sec-Pass-1", sval)
+    ok(s == 200, f"the staff device cookie passes the lock while the password is unchanged ({s})")
+    r = api(st, "POST", "/api/auth/password", {"current": "E2e-Sec-Pass-1", "next": "E2e-Sec-Pass-2"})
+    nval = cookie(r, "__Host-vk_d").split(";", 1)[0].split("=", 1)[-1]
+    ok(r.status == 200 and bool(nval), f"changing your password renews this browser's device cookie ({r.status})")
+    s = behind_lock("E2e-Sec-Pass-2", sval)
+    ok(s == 429, f"a device cookie from before the password change is not trusted ({s})")
+    s = behind_lock("E2e-Sec-Pass-2", nval)
+    ok(s == 200, f"the browser that changed the password stays trusted ({s})")
+    ok(act_(dev, "team.password", {"id": sid, "password": "E2e-Sec-Pass-3"}).status == 200, "Super Admin resets the staff password")
+    s = behind_lock("E2e-Sec-Pass-3", nval)
+    ok(s == 429, f"after a reset by the Super Admin the older device cookie is not trusted ({s})")
+
     ok(act_(dev, "team.delete", {"id": sid}).status == 200, "removed the staff login again")
     d1("DELETE FROM auth_failures WHERE key LIKE 'login%'")
 

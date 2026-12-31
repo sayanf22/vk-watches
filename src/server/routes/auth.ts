@@ -86,7 +86,7 @@ async function login(req: Request, env: Env): Promise<Response> {
   const user = await env.DB.prepare("SELECT id, role, name, login, pass_hash, active FROM users WHERE login = ?1")
     .bind(loginId)
     .first<UserRow>();
-  const trusted = !!user && (await deviceUser(env, req, now)) === user.id;
+  const trusted = !!user && (await trustedDevice(env, req, user, now));
   const locked = await check(env.DB, trusted ? [kLogin, kIp] : [kLogin, kIp, kAll], now);
   if (locked) throw tooMany(locked);
 
@@ -119,7 +119,7 @@ async function login(req: Request, env: Env): Promise<Response> {
   // kAll is not cleared here: its window runs out on its own, so a sign-in can't reset the cap.
   const headers = new Headers();
   headers.append("set-cookie", setCookie(ADMIN_COOKIE, s.token));
-  headers.append("set-cookie", setDeviceCookie(await deviceToken(env, u.id, now + DEVICE_MS), DEVICE_MS / 1000));
+  headers.append("set-cookie", await deviceCookie(env, u.id, res.rehash ?? u.pass_hash!, now));
   return json(meOf({ sessionId: s.id, role: u.role, name: u.name, userId: u.id, login: u.login, byLine }), 200, headers);
 }
 
@@ -134,22 +134,28 @@ const b64url = (bytes: Uint8Array) => {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 
-/** `<userId>.<expiresMs>.<base64url HMAC-SHA256(pepper, "device|<userId>|<expiresMs>")>` */
-async function deviceToken(env: Env, userId: string, expiresAt: number): Promise<string> {
-  const sig = await hmacSha256(pepperOf(env), `device|${userId}|${expiresAt}`);
+/**
+ * `<userId>.<expiresMs>.<base64url HMAC-SHA256(pepper, "device|<userId>|<expiresMs>|<pass_hash>")>`.
+ * The password hash is signed too, so a new password ends the trust of every older cookie.
+ */
+async function deviceToken(env: Env, userId: string, passHash: string, expiresAt: number): Promise<string> {
+  const sig = await hmacSha256(pepperOf(env), `device|${userId}|${expiresAt}|${passHash}`);
   return `${userId}.${expiresAt}.${b64url(sig)}`;
 }
 
-/** The user id of a valid, unexpired device cookie on this request, or null (missing, malformed, forged, expired). */
-async function deviceUser(env: Env, req: Request, now: number): Promise<string | null> {
+const deviceCookie = async (env: Env, userId: string, passHash: string, now: number) =>
+  setDeviceCookie(await deviceToken(env, userId, passHash, now + DEVICE_MS), DEVICE_MS / 1000);
+
+/** True for an unexpired device cookie signed for this user's current password (else: missing, forged, stale). */
+async function trustedDevice(env: Env, req: Request, user: UserRow, now: number): Promise<boolean> {
   const raw = parseCookies(req)[DEVICE_COOKIE];
   const m = raw ? /^([A-Za-z0-9_-]{1,64})\.(\d{1,15})\.([A-Za-z0-9_-]{43})$/.exec(raw) : null;
-  if (!m) return null;
+  if (!m || m[1] !== user.id) return false;
   const expiresAt = Number(m[2]);
-  if (!(expiresAt > now)) return null;
-  const want = await deviceToken(env, m[1], expiresAt);
+  if (!(expiresAt > now)) return false;
+  const want = await deviceToken(env, user.id, user.pass_hash ?? "", expiresAt);
   const enc = new TextEncoder();
-  return sameBytes(enc.encode(want), enc.encode(raw!)) ? m[1] : null;
+  return sameBytes(enc.encode(want), enc.encode(raw!));
 }
 
 async function logout(req: Request, env: Env): Promise<Response> {
@@ -204,7 +210,8 @@ async function password(req: Request, env: Env): Promise<Response> {
   tx.add("DELETE FROM auth_failures WHERE key = ?1", kLogin);
   tx.audit({ userId: a.userId, byLine: a.byLine }, "password.change", a.userId, { logoutOthers }, ip);
   await tx.run();
-  return json({ ok: true });
+  // This browser stays trusted under the new password; every other device cookie stops counting.
+  return json({ ok: true }, 200, { "set-cookie": await deviceCookie(env, a.userId, hash, now) });
 }
 
 export const authRoutes = {
