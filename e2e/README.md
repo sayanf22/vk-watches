@@ -57,6 +57,10 @@ The Next.js/OpenNext build itself works on the system Node.
    HTTPS matters: the `__Host-` cookies are `Secure`, so they only work over https, as in production.
    Wrangler rebuilds `src/server/` changes by itself; page changes need step 2 and a restart.
 
+   If your `.dev.vars` has `R2_BUCKET` filled but the other R2 values empty, photo uploads answer 500
+   ("Photo storage is not set up completely"). Add `--var R2_BUCKET:` (an empty value) to the command
+   so photos stay in the local D1.
+
 4. Run the scripts, in this order on a fresh database:
 
    ```powershell
