@@ -23,6 +23,12 @@ export const LOCKS = {
   codeHour: { max: 20, windowMs: 60 * MIN, lockMs: 15 * MIN },
   /** Successful customer entries per IP (each writes several rows), with or without the rate-limit binding. */
   enter: { max: 30, windowMs: 15 * MIN, lockMs: 15 * MIN },
+  /**
+   * "My list" changes, and whole-list replacements (up to 30 lines each), per IP. They bound the
+   * D1 rows one visitor can write; the lock is as long as the window so the max holds per window.
+   */
+  list: { max: 200, windowMs: 15 * MIN, lockMs: 15 * MIN },
+  listReplace: { max: 10, windowMs: 15 * MIN, lockMs: 15 * MIN },
 } as const;
 
 /** The longest window above; auth_failures rows older than this and not locked are spent. */

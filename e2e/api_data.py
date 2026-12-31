@@ -262,6 +262,30 @@ def people(p):
     ok(pv.status == 200 and pp.get("e2e-p1", {}).get("allPrices") == {"wholesale": 1000, "reseller": 1500, "regular": 2000}, "admin preview has allPrices")
     ok(api(request_context(p), "GET", "/api/catalogue", origin=None).status == 401, "catalogue without a cookie -> 401")
 
+    # ---------- "My list" writes are capped per IP (200 changes, 10 whole-list replacements per 15 minutes) ----------
+    d1("DELETE FROM auth_failures WHERE key LIKE 'list%'")
+    add = {"op": "add", "productId": "e2e-p1", "qty": None}
+    replace = {"op": "replace", "items": [{"productId": "e2e-p1", "qty": 2}]}
+    r = api(res, "POST", "/api/list", {"op": "replace", "items": replace["items"] * 31})
+    ok(r.status == 400, f"a 31-line list -> 400 ({r.status} {r.json})")
+    for body, prefix, cap, label in ((add, "list:", 200, "change"), (replace, "list-replace:", 10, "replacement")):
+        ok(api(res, "POST", "/api/list", body).status == 200, f"a list {label} is saved")
+        keys = d1(f"SELECT key FROM auth_failures WHERE key LIKE '{prefix}%'")
+        ok(len(keys) == 1, f"each list {label} is counted per IP ({keys})")
+        if not keys:
+            continue
+        d1(f"UPDATE auth_failures SET count = {cap - 1} WHERE key = '{keys[0]['key']}'")
+        r = api(res, "POST", "/api/list", body)
+        ok(r.status == 200, f"{label} number {cap} is saved ({r.status})")
+        r = api(res, "POST", "/api/list", body)
+        ok(r.status == 429 and (r.json or {}).get("retryInSeconds", 0) > 600,
+           f"{label} number {cap + 1} from the same IP waits ({r.status} {r.json})")
+        if body is replace:
+            ok(api(res, "POST", "/api/list", add).status == 200, "single changes still work while replacements wait")
+        d1("DELETE FROM auth_failures WHERE key LIKE 'list%'")
+    api(res, "POST", "/api/list", {"op": "clear"})
+    d1("DELETE FROM auth_failures WHERE key LIKE 'list%'")
+
     # ---------- settings ----------
     old = api(request_context(p), "GET", "/api/public/settings", origin=None).json
     r = act(sa, "settings.save", {"phone": "9811100000", "whatsappUrl": old["whatsappUrl"], "whatsappNumber": old["whatsappNumber"]})

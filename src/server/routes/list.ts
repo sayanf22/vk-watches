@@ -3,16 +3,18 @@
  *   GET  /api/list -> {items: [{productId, qty, addedAt}]}  (only watches still shown in the catalogue)
  *   POST /api/list {op: add|remove|qty|clear|replace, ...} -> {ok: true}
  * Only the customer of this request's live session is read or written. Product ids must be
- * visible products (checked inside the INSERT). At most 100 lines; qty is empty or 1..999.
+ * visible products (checked inside the INSERT). At most 30 lines; qty is empty or 1..999.
+ * Changes and replacements are counted per IP (LOCKS.list, LOCKS.listReplace in ../limits.ts).
  * One D1 batch per call. Not part of the panel sync (no ver, no audit row per tap).
  */
 import type { Env } from "../cf";
-import { ApiError, json, readJson } from "../http";
-import { rate } from "../limits";
+import { ApiError, clientKey, json, readJson } from "../http";
+import { check, COUNT_SQL, countParams, LOCKS, rate } from "../limits";
 import { endedWhy, getCustomer, isLive } from "../session";
 import { arrayOf, id, int, oneOf } from "../validate";
 
-const MAX_LINES = 100;
+/** Same as MAX_LIST in src/lib/list.ts, the browser's cap. */
+const MAX_LINES = 30;
 const OPS = ["add", "remove", "qty", "clear", "replace"] as const;
 
 async function customerOf(env: Env, req: Request) {
@@ -71,6 +73,13 @@ async function postList(req: Request, env: Env): Promise<Response> {
       items.forEach((it, i) => stmts.push(insert(it.productId, it.qty, now + i)));
     }
   }
+
+  // Every change counts against this IP; a replacement counts against both limits.
+  const ip = clientKey(req);
+  const counted = [{ key: `list:${ip}`, rule: LOCKS.list }, ...(op === "replace" ? [{ key: `list-replace:${ip}`, rule: LOCKS.listReplace }] : [])];
+  const locked = await check(db, counted.map((x) => x.key), now);
+  if (locked) throw new ApiError(429, "Too many changes. Wait a moment.", { retryInSeconds: locked });
+  for (const x of counted) stmts.push(db.prepare(COUNT_SQL).bind(...countParams(x.key, x.rule, now)));
   await db.batch(stmts);
   return json({ ok: true });
 }
