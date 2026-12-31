@@ -284,6 +284,15 @@ def people(p):
     pp = {x["id"]: x for x in (pv.json or {}).get("catalogue", {}).get("products", [])}
     ok(pv.status == 200 and pp.get("e2e-p1", {}).get("allPrices") == {"wholesale": 1000, "reseller": 1500, "regular": 2000}, "admin preview has allPrices")
     ok(api(request_context(p), "GET", "/api/catalogue", origin=None).status == 401, "catalogue without a cookie -> 401")
+    # A repeat load is answered from what the Worker already built, until cat_seq moves.
+    def names():
+        r = api(res, "GET", "/api/catalogue", origin=None)
+        return {x["id"]: x["name"] for x in (r.json or {}).get("catalogue", {}).get("products", [])}
+    d1("UPDATE products SET name = 'Renamed In SQL' WHERE id = 'e2e-p1'")  # no cat_seq bump
+    ok(names().get("e2e-p1") == "Test Chrono", "a repeat load with the same cat_seq does not read the products again")
+    d1("UPDATE meta SET v = v + 1 WHERE k = 'cat_seq'")
+    ok(names().get("e2e-p1") == "Renamed In SQL", "once cat_seq moves the next load shows the change")
+    d1("UPDATE products SET name = 'Test Chrono' WHERE id = 'e2e-p1'; UPDATE meta SET v = v + 1 WHERE k = 'cat_seq'")
 
     # ---------- "My list" writes are capped per IP (200 changes, 10 whole-list replacements per 15 minutes) ----------
     d1("DELETE FROM auth_failures WHERE key LIKE 'list%'")
@@ -350,6 +359,9 @@ def people(p):
     ok(r.status == 200 and after - before == 1_800_000 and r.json.get("expiresAt") == after, f"sessions.extend moves expiresAt by 30 min ({after - before})")
     cat3 = api(res, "GET", f"/api/catalogue?cs={cat2.json.get('cs')}", origin=None)
     ok(cat3.json.get("session", {}).get("expiresAt") == after, "the customer's catalogue poll gets the new end time")
+    full = api(res, "GET", "/api/catalogue", origin=None)
+    ok((full.json or {}).get("session", {}).get("expiresAt") == after and full.json["session"].get("name") == "Reseller Test",
+       "a full load answered from memory carries this visit's own session")
     ok(act(sa, "sessions.extend", {"sessionId": res_session, "ms": 999}).status == 400, "extend by an amount not offered -> 400")
     r = act(sa, "sessions.end", {"sessionId": res_session})
     ok(r.status == 200, "sessions.end")
@@ -522,10 +534,10 @@ def my_list(p, code):
         pg.get_by_text("Test Chrono").first.wait_for(timeout=20000)
         time.sleep(3)
 
-    d1("UPDATE products SET hidden = 1 WHERE id = 'e2e-p2'")
+    d1("UPDATE products SET hidden = 1 WHERE id = 'e2e-p2'; UPDATE meta SET v = v + 1 WHERE k = 'cat_seq'")
     reload_catalogue()
     ok(not posts, f"a hidden watch left in this browser's copy doesn't make a reload send the list again ({posts})")
-    d1("UPDATE products SET hidden = 0 WHERE id = 'e2e-p2'")
+    d1("UPDATE products SET hidden = 0 WHERE id = 'e2e-p2'; UPDATE meta SET v = v + 1 WHERE k = 'cat_seq'")
     reload_catalogue()
     pg.route("**/api/list", lambda route: route.fulfill(status=429, content_type="application/json", body='{"error":"Too many changes.","retryInSeconds":600}')
              if route.request.method == "POST" else route.continue_())

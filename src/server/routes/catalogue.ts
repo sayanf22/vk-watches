@@ -10,6 +10,8 @@
  *
  * The database builds each product as JSON text and the Worker only joins them: building
  * them in JavaScript passed the free plan's 10 ms CPU at a few hundred products.
+ *
+ * What it built is kept in this Worker isolate until cat_seq moves (see `built`).
  */
 import { CORE_CATEGORIES } from "../../lib/admin/model";
 import { defaultSettings } from "../../lib/settings";
@@ -76,25 +78,24 @@ function productsSql(price: string, preview: boolean): string {
   FROM p`;
 }
 
-async function catalogue(req: Request, env: Env): Promise<Response> {
-  const cust = await getCustomer(env, req);
-  const now = Date.now();
-  let tier: CustomerType | null = null;
-  let session: { name: string; startedAt: number; expiresAt: number } | null = null;
-  if (cust && isLive(cust, now)) {
-    tier = TYPES.includes(cust.customer_type as CustomerType) ? (cust.customer_type as CustomerType) : "regular";
-    session = { name: cust.name, startedAt: cust.started_at, expiresAt: cust.expires_at ?? 0 };
-  } else if (!(await getAdmin(env, req, now))) {
-    return json({ ended: endedWhy(cust, now) }, 401);
-  }
+/** The response's "catalogue" and "settings" JSON, built when cat_seq was `cs`. */
+interface Built {
+  cs: number;
+  at: number;
+  catalogue: string;
+  settings: string;
+}
 
-  const csParam = new URL(req.url).searchParams.get("cs");
-  const known = csParam !== null && /^\d{1,15}$/.test(csParam) ? Number(csParam) : null;
-  if (known !== null) {
-    const m = await env.DB.prepare("SELECT v FROM meta WHERE k = 'cat_seq'").first<{ v: number }>();
-    if (m && m.v === known) return json({ same: true, cs: m.v, session });
-  }
+/**
+ * One entry per price tier and one for the admin preview; nothing in them belongs to one visitor.
+ * A repeat load then reads 2 rows instead of about 6 per product, so reloading can't use up D1's
+ * daily rows read. isNew depends on the clock, so an entry is rebuilt after an hour.
+ */
+const built = new Map<CustomerType | "preview", Built>();
+const BUILT_MS = 3_600_000;
 
+/** Reads the catalogue for one price tier (null = admin preview), with the cat_seq it belongs to. */
+async function build(env: Env, tier: CustomerType | null, now: number): Promise<Built> {
   const [metaR, productsR, brandsR, categoriesR, settingsR] = await env.DB.batch([
     env.DB.prepare("SELECT v FROM meta WHERE k = 'cat_seq'"),
     env.DB.prepare(productsSql(PRICE_COLUMN[tier ?? "regular"], tier === null)).bind(now),
@@ -102,7 +103,6 @@ async function catalogue(req: Request, env: Env): Promise<Response> {
     env.DB.prepare("SELECT id, name FROM categories ORDER BY rowid"),
     env.DB.prepare("SELECT k, v FROM settings"),
   ]);
-
   const rows = productsR.results as unknown as { b: string; c: string; j: string }[];
   const brandName = new Map((brandsR.results as { id: string; name: string }[]).map((b) => [b.id, b.name]));
   const cats = categoriesR.results as { id: string; name: string }[];
@@ -122,14 +122,41 @@ async function catalogue(req: Request, env: Env): Promise<Response> {
 
   const settings: SiteSettings = { ...defaultSettings };
   for (const r of settingsR.results as { k: string; v: string }[]) if (r.k in settings) settings[r.k as keyof SiteSettings] = r.v;
-  const cs = (metaR.results[0] as { v: number } | undefined)?.v ?? 0;
 
-  // {cs, catalogue: {categories, brands, products}, session, settings}. The products are JSON
-  // text already, so they are joined in as they are.
-  const body =
-    `{"cs":${JSON.stringify(cs)},"catalogue":${JSON.stringify(filters).slice(0, -1)},` +
-    `"products":[${rows.map((r) => r.j).join(",")}]},` +
-    `"session":${JSON.stringify(session)},"settings":${JSON.stringify(settings)}}`;
+  return {
+    cs: (metaR.results[0] as { v: number } | undefined)?.v ?? 0,
+    at: now,
+    // {categories, brands, products}. The products are JSON text already, so they are joined in as they are.
+    catalogue: `${JSON.stringify(filters).slice(0, -1)},"products":[${rows.map((r) => r.j).join(",")}]}`,
+    settings: JSON.stringify(settings),
+  };
+}
+
+async function catalogue(req: Request, env: Env): Promise<Response> {
+  const cust = await getCustomer(env, req);
+  const now = Date.now();
+  let tier: CustomerType | null = null;
+  let session: { name: string; startedAt: number; expiresAt: number } | null = null;
+  if (cust && isLive(cust, now)) {
+    tier = TYPES.includes(cust.customer_type as CustomerType) ? (cust.customer_type as CustomerType) : "regular";
+    session = { name: cust.name, startedAt: cust.started_at, expiresAt: cust.expires_at ?? 0 };
+  } else if (!(await getAdmin(env, req, now))) {
+    return json({ ended: endedWhy(cust, now) }, 401);
+  }
+
+  const csParam = new URL(req.url).searchParams.get("cs");
+  const known = csParam !== null && /^\d{1,15}$/.test(csParam) ? Number(csParam) : null;
+  const m = await env.DB.prepare("SELECT v FROM meta WHERE k = 'cat_seq'").first<{ v: number }>();
+  if (m && m.v === known) return json({ same: true, cs: m.v, session });
+
+  const key = tier ?? "preview";
+  let b = built.get(key);
+  if (!b || b.cs !== m?.v || now - b.at >= BUILT_MS) {
+    b = await build(env, tier, now);
+    built.set(key, b);
+  }
+
+  const body = `{"cs":${JSON.stringify(b.cs)},"catalogue":${b.catalogue},"session":${JSON.stringify(session)},"settings":${b.settings}}`;
   return new Response(body, { headers: { "content-type": "application/json; charset=utf-8" } });
 }
 
