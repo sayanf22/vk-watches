@@ -308,6 +308,29 @@ def people(p):
         d1("DELETE FROM auth_failures WHERE key LIKE 'list%'")
     api(res, "POST", "/api/list", {"op": "clear"})
     d1("DELETE FROM auth_failures WHERE key LIKE 'list%'")
+    # ---------- a full "My list" counts only the watches still shown ----------
+    fill = [f"e2e-l{i:02d}" for i in range(31)]
+    d1("INSERT INTO products (id, code, name, brand_id, price_wholesale, price_reseller, price_regular) VALUES "
+       + ", ".join(f"('{pid}', '{pid}', 'List {pid}', 'e2e-b1', 1, 1, 1)" for pid in fill))
+
+    def listed():
+        return {i["productId"]: i["qty"] for i in (api(res, "GET", "/api/list", origin=None).json or {}).get("items", [])}
+
+    def add_line(pid, qty=None):
+        return api(res, "POST", "/api/list", {"op": "add", "productId": pid, "qty": qty}).status
+
+    r = api(res, "POST", "/api/list", {"op": "replace", "items": [{"productId": pid, "qty": None} for pid in fill[:30]]})
+    ok(r.status == 200 and len(listed()) == 30, f"a list of 30 watches is saved ({r.status})")
+    add_line(fill[30])
+    ok(len(listed()) == 30 and fill[30] not in listed(), "a 31st watch is not added")
+    d1(f"UPDATE products SET hidden = 1 WHERE id = '{fill[0]}'")
+    status, got = add_line(fill[30]), listed()
+    ok(status == 200 and len(got) == 30 and fill[30] in got,
+       f"with one listed watch hidden, a new one is saved and read back ({status}, {len(got)} lines)")
+    add_line(fill[1], 7)
+    ok(listed().get(fill[1]) == 7, f"at 30 shown lines, adding a listed watch again still updates its quantity ({listed().get(fill[1])})")
+    api(res, "POST", "/api/list", {"op": "clear"})
+    d1("DELETE FROM products WHERE id LIKE 'e2e-l%'; DELETE FROM auth_failures WHERE key LIKE 'list%'")
 
     # ---------- settings ----------
     old = api(request_context(p), "GET", "/api/public/settings", origin=None).json
@@ -490,6 +513,32 @@ def my_list(p, code):
     prefilled = gate_enter(pg, code)
     ok(prefilled == ("List Person", MOB_A), f"same device: name and mobile are prefilled ({prefilled})")
     ok(len(wait_list(pg, 2)) == 2, "same device: the list comes back")
+    # What the browser itself sends to /api/list.
+    posts = []
+    pg.on("request", lambda r: r.method == "POST" and r.url.endswith("/api/list") and posts.append(r.post_data))
+
+    def reload_catalogue():
+        pg.reload(wait_until="load")
+        pg.get_by_text("Test Chrono").first.wait_for(timeout=20000)
+        time.sleep(3)
+
+    d1("UPDATE products SET hidden = 1 WHERE id = 'e2e-p2'")
+    reload_catalogue()
+    ok(not posts, f"a hidden watch left in this browser's copy doesn't make a reload send the list again ({posts})")
+    d1("UPDATE products SET hidden = 0 WHERE id = 'e2e-p2'")
+    reload_catalogue()
+    pg.route("**/api/list", lambda route: route.fulfill(status=429, content_type="application/json", body='{"error":"Too many changes.","retryInSeconds":600}')
+             if route.request.method == "POST" else route.continue_())
+    posts.clear()
+    pg.get_by_role("button", name="Remove Test Petite from my list").first.click()
+    card_add(pg, "Test Petite")
+    time.sleep(12)  # past the 10 s retry used for other failures
+    ok(len(posts) == 1, f"after a 429 the browser sends nothing until the server's wait is over ({len(posts)} requests)")
+    pg.unroute("**/api/list")
+    posts.clear()
+    reload_catalogue()
+    ok(len(posts) == 1 and '"replace"' in posts[0], f"a change the server never confirmed is sent again after a reload ({posts})")
+    ok(len(wait_list(pg, 2, qty=3)) == 2, "and the list on the server is complete")
 
     # New browser, same mobile: list and quantity restored, nothing prefilled.
     ctx2 = context(br, viewport={"width": 390, "height": 844})

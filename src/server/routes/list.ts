@@ -3,7 +3,8 @@
  *   GET  /api/list -> {items: [{productId, qty, addedAt}]}  (only watches still shown in the catalogue)
  *   POST /api/list {op: add|remove|qty|clear|replace, ...} -> {ok: true}
  * Only the customer of this request's live session is read or written. Product ids must be
- * visible products (checked inside the INSERT). At most 30 lines; qty is empty or 1..999.
+ * visible products (checked inside the INSERT). At most 30 lines of watches still shown (lines of
+ * hidden watches don't count, the browser never sees them); qty is empty or 1..999.
  * Changes and replacements are counted per IP (LOCKS.list, LOCKS.listReplace in ../limits.ts).
  * One D1 batch per call. Not part of the panel sync (no ver, no audit row per tap).
  */
@@ -44,12 +45,18 @@ async function postList(req: Request, env: Env): Promise<Response> {
   const op = oneOf(body.op, "Change", OPS);
   const now = Date.now();
   const db = env.DB;
+  // A listed watch is always updated; a new line needs room among the watches still shown.
+  // The plain count comes first so the join only runs once 30 lines are stored.
   const insert = (productId: string, qty: number | null, at: number) =>
     db
       .prepare(
         `INSERT INTO customer_lists (customer_id, product_id, qty, added_at)
          SELECT ?1, p.id, ?3, ?4 FROM products p
-         WHERE p.id = ?2 AND p.hidden = 0 AND (SELECT COUNT(*) FROM customer_lists WHERE customer_id = ?1) < ${MAX_LINES}
+         WHERE p.id = ?2 AND p.hidden = 0 AND (
+           (SELECT COUNT(*) FROM customer_lists WHERE customer_id = ?1) < ${MAX_LINES}
+           OR EXISTS (SELECT 1 FROM customer_lists WHERE customer_id = ?1 AND product_id = ?2)
+           OR (SELECT COUNT(*) FROM customer_lists l JOIN products q ON q.id = l.product_id
+               WHERE l.customer_id = ?1 AND q.hidden = 0) < ${MAX_LINES})
          ON CONFLICT (customer_id, product_id) DO UPDATE SET qty = COALESCE(excluded.qty, customer_lists.qty)`,
       )
       .bind(c.customerId, productId, qty, at);
