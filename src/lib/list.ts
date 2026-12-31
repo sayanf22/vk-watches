@@ -6,8 +6,9 @@
  * so the list comes back when the same number enters again, on any device.
  * This browser keeps a copy in localStorage per visit, so the page works at once
  * and survives the WhatsApp in-app browser reloading it. Each change is sent to
- * POST /api/list one at a time; if a call fails, the whole list is sent again later
- * (after a 429, once the server's wait is over), also after a reload.
+ * POST /api/list one at a time and stays in localStorage until the server confirms
+ * it; if a call fails, the whole list is sent again later (after a 429, once the
+ * server's wait is over), also after a reload.
  * Admin preview: this browser only.
  */
 import { useEffect, useMemo, useSyncExternalStore } from "react";
@@ -25,7 +26,7 @@ export const MAX_LIST = 30;
 export const MAX_QTY = 999;
 const EVT = "vk:list";
 const key = (owner: string) => `vk.list.${owner}`;
-/** Set while this browser has a change the server has not confirmed; survives a reload. */
+/** The changes the server has not confirmed, oldest first, so a reload can neither lose nor undo them. */
 const unsentKey = (owner: string) => `vk.unsent.${owner}`;
 
 function read(owner: string | null): ListItem[] {
@@ -58,12 +59,13 @@ type Op =
   | { op: "add"; productId: string; qty: number | null }
   | { op: "remove"; productId: string }
   | { op: "qty"; productId: string; qty: number | null }
-  | { op: "clear" }
-  | { op: "replace"; items: { productId: string; qty: number | null }[] };
+  | { op: "clear" };
+type Body = Op | { op: "replace"; items: { productId: string; qty: number | null }[] };
+/** A change the server has not confirmed. n tells two equal changes apart. */
+type Unsent = Op & { n: string };
 
 let remoteOwner: string | null = null;
 let loaded = false;
-let queue: Op[] = [];
 let flushing = false;
 /** A call failed: the next send is the whole list. */
 let dirty = false;
@@ -79,7 +81,42 @@ function later(fn: () => void, ms = 10_000) {
   }, ms);
 }
 
-async function send(body: Op): Promise<"ok" | "ended" | "failed"> {
+function readUnsent(owner: string): Unsent[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(unsentKey(owner)) ?? "[]");
+    return Array.isArray(v) ? (v as Unsent[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeUnsent(owner: string, ops: Unsent[]) {
+  if (ops.length) localStorage.setItem(unsentKey(owner), JSON.stringify(ops));
+  else localStorage.removeItem(unsentKey(owner));
+}
+
+/** The list after one change, as POST /api/list applies it. */
+function applied(items: ListItem[], op: Op, at: number): ListItem[] {
+  if (op.op === "clear") return [];
+  if (op.op === "remove") return items.filter((i) => i.productId !== op.productId);
+  if (!items.some((i) => i.productId === op.productId)) {
+    return op.op === "add" ? [...items, { productId: op.productId, qty: op.qty, addedAt: at }] : items;
+  }
+  return items.map((i) => (i.productId === op.productId ? { ...i, qty: op.op === "add" ? (op.qty ?? i.qty) : op.qty } : i));
+}
+
+/**
+ * Adds a change to the unconfirmed ones, dropping those it makes pointless: a clear replaces all,
+ * a removal the watch's earlier changes, and of quick +/- taps only the latest quantity is sent.
+ */
+function withChange(ops: Unsent[], next: Unsent): Unsent[] {
+  if (next.op === "clear") return [next];
+  const pointless = (o: Unsent) =>
+    o.op !== "clear" && o.productId === next.productId && (next.op === "remove" || (next.op === "qty" && o.op === "qty"));
+  return [...ops.filter((o) => !pointless(o)), next];
+}
+
+async function send(body: Body): Promise<"ok" | "ended" | "failed"> {
   try {
     const r = await fetch("/api/list", {
       method: "POST",
@@ -101,31 +138,34 @@ async function flush(): Promise<void> {
   if (flushing || !loaded || !remoteOwner || Date.now() < holdUntil) return;
   flushing = true;
   try {
-    while (remoteOwner && (dirty || queue.length)) {
+    while (remoteOwner) {
       const owner: string = remoteOwner;
-      let body: Op;
-      if (dirty) {
-        body = { op: "replace", items: read(owner).map((i) => ({ productId: i.productId, qty: i.qty })) };
-        queue = [];
-      } else body = queue.shift()!;
-      const res = await send(body);
+      const unsent = readUnsent(owner);
+      if (!unsent.length) {
+        dirty = false;
+        break;
+      }
+      // After a failure the whole list goes in one call, which covers every change made so far.
+      const sent = dirty ? unsent : unsent.slice(0, 1);
+      const res = await send(
+        dirty ? { op: "replace", items: read(owner).map((i) => ({ productId: i.productId, qty: i.qty })) } : unsent[0],
+      );
       if (remoteOwner !== owner) break;
       if (res === "ended") {
-        queue = [];
         dirty = false;
         break;
       }
       if (res === "failed") {
         dirty = true;
-        localStorage.setItem(unsentKey(owner), "1");
         later(() => {
           holdUntil = 0;
           void flush();
         }, Math.max(10_000, holdUntil - Date.now()));
         break;
       }
-      if (body.op === "replace") dirty = false;
-      if (!dirty && !queue.length) localStorage.removeItem(unsentKey(owner));
+      const done = new Set(sent.map((s) => s.n));
+      writeUnsent(owner, readUnsent(owner).filter((o) => !done.has(o.n)));
+      dirty = false;
     }
   } finally {
     flushing = false;
@@ -134,14 +174,11 @@ async function flush(): Promise<void> {
 
 function enqueue(owner: string, op: Op) {
   if (remoteOwner !== owner) return;
-  localStorage.setItem(unsentKey(owner), "1");
-  // Quick +/- taps on one watch: only the latest quantity is sent.
-  if (op.op === "qty") queue = queue.filter((q) => !(q.op === "qty" && q.productId === op.productId));
-  queue.push(op);
+  writeUnsent(owner, withChange(readUnsent(owner), { ...op, n: `${Date.now()}-${Math.random()}` }));
   void flush();
 }
 
-/** Loads the saved list for this visit (server copy wins; anything added here before it loaded is kept). */
+/** Loads the saved list for this visit (server copy wins, except for changes it has not confirmed). */
 async function load(owner: string): Promise<void> {
   try {
     const r = await fetch("/api/list", { credentials: "same-origin", cache: "no-store" });
@@ -152,12 +189,13 @@ async function load(owner: string): Promise<void> {
     if (remoteOwner !== owner) return;
     const server = data.items.slice(0, MAX_LIST);
     const local = read(owner).filter((i) => !server.some((s) => s.productId === i.productId));
-    const merged = [...server, ...local].slice(0, MAX_LIST);
-    write(owner, merged);
-    // Send the whole list only for a change that may not have arrived. A local line the server
-    // leaves out can also be a watch that was hidden or deleted; that alone is not sent again.
-    dirty = queue.length > 0 || localStorage.getItem(unsentKey(owner)) !== null;
-    queue = [];
+    // Changes made while this loaded, or before a reload, are applied over the server's copy and
+    // the whole list is sent again. A local line the server leaves out can also be a watch that
+    // was hidden or deleted; that alone is not sent again.
+    const unsent = readUnsent(owner);
+    const now = Date.now();
+    write(owner, unsent.reduce((items, op) => applied(items, op, now), [...server, ...local]).slice(0, MAX_LIST));
+    dirty = unsent.length > 0;
     loaded = true;
     void flush();
   } catch {
@@ -169,7 +207,6 @@ function startRemote(owner: string) {
   if (remoteOwner === owner) return;
   remoteOwner = owner;
   loaded = false;
-  queue = [];
   dirty = false;
   holdUntil = 0;
   void load(owner);

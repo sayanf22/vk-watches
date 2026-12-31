@@ -551,6 +551,21 @@ def my_list(p, code):
     reload_catalogue()
     ok(len(posts) == 1 and '"replace"' in posts[0], f"a change the server never confirmed is sent again after a reload ({posts})")
     ok(len(wait_list(pg, 2, qty=3)) == 2, "and the list on the server is complete")
+    # A removal and a new quantity the server never confirmed still hold after a reload.
+    pg.route("**/api/list", lambda route: route.fulfill(status=429, content_type="application/json", body='{"error":"Too many changes.","retryInSeconds":600}')
+             if route.request.method == "POST" else route.continue_())
+    pg.get_by_role("button", name="Remove Test Petite from my list").first.click()
+    pg.locator("header button", has_text="My list").click()
+    pg.locator("dialog[aria-label='My list']").get_by_role("button", name="One more").click()
+    time.sleep(1)
+    pg.unroute("**/api/list")
+    reload_catalogue()
+    items = wait_list(pg, 1, qty=4)
+    ok([(i["productId"], i["qty"]) for i in items] == [("e2e-p1", 4)], f"after a reload the server gets the removal and the new quantity ({items})")
+    ok(pg.get_by_role("button", name="Add Test Petite to my list").count() >= 1, "and the removed watch stays removed on the page")
+    card_add(pg, "Test Petite")
+    api(pg.context.request, "POST", "/api/list", {"op": "qty", "productId": "e2e-p1", "qty": 3})
+    ok(len(wait_list(pg, 2, qty=3)) == 2, "the watch can be added again")
 
     # New browser, same mobile: list and quantity restored, nothing prefilled.
     ctx2 = context(br, viewport={"width": 390, "height": 844})
