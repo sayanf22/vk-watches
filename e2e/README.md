@@ -32,6 +32,10 @@ The Next.js/OpenNext build itself works on the system Node.
 
 ## Steps (from `web/`)
 
+If `npm run dev` is running it keeps the default local database open. Set
+`$env:VK_PERSIST = '.wrangler/e2e'` first: the wrapper and the reset script then use that folder
+instead, and the dev server is left alone.
+
 1. Fresh local databases (deletes only `.wrangler/state/v3/d1`, then applies both migration folders):
 
    ```powershell

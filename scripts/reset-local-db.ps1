@@ -4,7 +4,9 @@
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $wrapper = Join-Path $PSScriptRoot 'wrangler-local.ps1'
-$d1 = Join-Path $root '.wrangler\state\v3\d1'
+$state = if ($env:VK_PERSIST) { $env:VK_PERSIST } else { '.wrangler\state' }
+if (-not [IO.Path]::IsPathRooted($state)) { $state = Join-Path $root $state }
+$d1 = Join-Path $state 'v3\d1'
 
 if (Test-Path $d1) {
   Write-Host "Removing local D1 data in $d1"

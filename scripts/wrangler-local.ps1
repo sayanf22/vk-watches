@@ -57,10 +57,13 @@ $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $wrangler = Join-Path $root 'node_modules\wrangler\bin\wrangler.js'
 if (-not (Test-Path $wrangler)) { throw "Wrangler not found at $wrangler (run npm install)" }
 
+# VK_PERSIST (optional): a separate folder for local test data, e.g. while `npm run dev` holds the default one.
+$extra = @()
+if ($env:VK_PERSIST -and ($args[0] -eq 'dev' -or $args -contains '--local')) { $extra = @('--persist-to', $env:VK_PERSIST) }
 Push-Location $root
 try {
   $ErrorActionPreference = 'Continue'
-  & $node $wrangler @args
+  & $node $wrangler @args @extra
   $code = $LASTEXITCODE
 } finally {
   Pop-Location
