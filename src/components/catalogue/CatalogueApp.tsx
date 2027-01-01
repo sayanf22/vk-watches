@@ -189,9 +189,9 @@ export function CatalogueApp() {
   if (!viewer) return <CatalogueLoading />;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-ink">
+    <div className="vk-customer flex min-h-dvh flex-col bg-ink">
       {preview && (
-        <div className="bg-sky text-ink">
+        <div className="bg-royal text-white">
           <div className="shell flex flex-wrap items-center justify-between gap-2 py-2 text-xs font-bold sm:text-sm">
             <span>Admin preview: you see all 3 prices inside each watch. Customers see only theirs.</span>
             <Link href="/vk-admin/home" className="inline-flex items-center gap-1.5 underline-offset-4 hover:underline">
@@ -226,7 +226,7 @@ export function CatalogueApp() {
               <ListChecks className="size-4" aria-hidden />
               <span className="hidden sm:inline">My list</span>
               <span
-                className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[0.7rem] font-extrabold ${listCount ? "bg-sky text-ink" : "bg-ink/10 text-ink"}`}
+                className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[0.7rem] font-extrabold ${listCount ? "bg-royal text-white" : "bg-ink/10 text-ink"}`}
                 aria-label={`${listCount} in list`}
               >
                 {listCount}
@@ -284,7 +284,7 @@ export function CatalogueApp() {
         {/* Categories */}
         {catalogue && (
           <nav aria-label="Categories" className="-mx-5 mt-5 overflow-x-auto px-5 [scrollbar-width:none] sm:-mx-8 sm:mt-7 sm:px-8 lg:mx-0 lg:px-0">
-            <ul className="flex w-max gap-1 rounded-full border border-line-dark bg-ink-2 p-1">
+            <ul className="flex w-max gap-2">
               {[null, ...catalogue.categories].map((c) => {
                 const active = filters.category === c;
                 return (
@@ -293,12 +293,14 @@ export function CatalogueApp() {
                       type="button"
                       onClick={() => setFilters({ ...filters, category: c })}
                       aria-pressed={active}
-                      className={`inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[0.84rem] font-bold transition-colors duration-300 sm:h-10 sm:gap-2 sm:px-5 sm:text-sm ${
-                        active ? "bg-paper text-ink" : "text-mist hover:text-paper"
+                      className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[0.86rem] font-bold transition-[background-color,border-color,color] duration-300 sm:h-11 sm:px-5 sm:text-sm ${
+                        active
+                          ? "border-royal bg-royal text-white shadow-[0_12px_30px_-14px_rgba(36,86,224,0.95)]"
+                          : "border-line-dark bg-ink-2 text-mist hover:border-mist/40 hover:text-paper"
                       }`}
                     >
                       {c ?? "All"}
-                      <span className={`text-xs ${active ? "text-slate" : "text-slate"}`}>{catCount(c)}</span>
+                      <span className={`text-xs ${active ? "text-white/70" : "text-slate"}`}>{catCount(c)}</span>
                     </button>
                   </li>
                 );
@@ -317,7 +319,7 @@ export function CatalogueApp() {
               value={filters.q}
               onChange={(e) => setFilters({ ...filters, q: e.target.value.slice(0, 60) })}
               placeholder="Search name or code"
-              className="h-10 w-full rounded-full border border-line-dark bg-ink-2 pl-10 pr-10 text-[0.95rem] text-paper placeholder:text-slate focus:border-sky focus:outline-none sm:h-12 sm:pl-12 sm:text-base [&::-webkit-search-cancel-button]:hidden"
+              className="h-10 w-full rounded-full border border-line-dark bg-ink-2 pl-10 pr-10 text-[0.95rem] text-paper placeholder:text-slate focus:border-royal focus:outline-none sm:h-12 sm:pl-12 sm:text-base [&::-webkit-search-cancel-button]:hidden"
             />
             {filters.q && (
               <button
@@ -337,7 +339,7 @@ export function CatalogueApp() {
               aria-checked={filters.hideSoldOut}
               onClick={() => setFilters({ ...filters, hideSoldOut: !filters.hideSoldOut })}
               className={`inline-flex h-12 items-center gap-2.5 rounded-full border px-5 text-sm font-bold transition-colors ${
-                filters.hideSoldOut ? "border-paper bg-paper text-ink" : "border-line-dark bg-ink-2 text-paper hover:border-mist/40"
+                filters.hideSoldOut ? "border-royal bg-royal text-white" : "border-line-dark bg-ink-2 text-paper hover:border-mist/40"
               }`}
             >
               <span className={`relative h-5 w-9 rounded-full transition-colors ${filters.hideSoldOut ? "bg-ink" : "bg-ink-3"}`}>
@@ -354,7 +356,7 @@ export function CatalogueApp() {
             className="relative inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-line-dark bg-ink-2 px-3.5 text-sm font-bold text-paper lg:hidden"
           >
             <SlidersHorizontal className="size-4" aria-hidden />
-            {hasSheetFilters && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-sky" />}
+            {hasSheetFilters && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-royal" />}
           </button>
         </div>
 
@@ -363,7 +365,7 @@ export function CatalogueApp() {
             {filters.q && <Chip onRemove={() => setFilters({ ...filters, q: "" })}>{`“${filters.q}”`}</Chip>}
             {brand && <Chip onRemove={() => setFilters({ ...filters, brands: [] })}>{brand}</Chip>}
             {filters.hideSoldOut && <Chip onRemove={() => setFilters({ ...filters, hideSoldOut: false })}>In stock only</Chip>}
-            <button type="button" onClick={clearAll} className="px-2 text-sm font-bold text-sky hover:underline">
+            <button type="button" onClick={clearAll} className="px-2 text-sm font-bold text-royal-text hover:underline">
               Clear all
             </button>
           </div>
@@ -422,7 +424,7 @@ export function CatalogueApp() {
 
       {toastMsg && (
         <div className="pointer-events-none fixed inset-x-0 top-16 z-[60] flex justify-center px-4 sm:top-20" aria-live="polite">
-          <span className="animate-rise rounded-full bg-sky px-4 py-2 text-sm font-bold text-ink shadow-lg">{toastMsg}</span>
+          <span className="animate-rise rounded-full bg-royal px-4 py-2 text-sm font-bold text-white shadow-lg">{toastMsg}</span>
         </div>
       )}
 
@@ -467,7 +469,7 @@ export function CatalogueApp() {
         ref={sheetRef}
         onClick={(e) => e.target === sheetRef.current && sheetRef.current?.close()}
         aria-label="Sort and filter"
-        className="sheet-dialog mb-0 mt-auto max-h-[80dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] border-t border-line-dark bg-ink-2 p-0 text-paper backdrop:bg-black/70 sm:mx-auto sm:max-w-xl"
+        className="sheet-dialog vk-customer mb-0 mt-auto max-h-[80dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] border-t border-line-dark bg-ink-2 p-0 text-paper backdrop:bg-black/70 sm:mx-auto sm:max-w-xl"
       >
         <div className="flex max-h-[80dvh] flex-col">
           <div className="flex items-center justify-between px-5 pb-1 pt-4">
@@ -476,7 +478,7 @@ export function CatalogueApp() {
               <X className="size-4" aria-hidden />
             </button>
           </div>
-          <div className="overflow-y-auto px-5 pb-4 pt-2">
+          <div className="no-scrollbar overflow-y-auto px-5 pb-4 pt-2">
             <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-slate">Sort by</h3>
             <div className="mt-2 flex flex-wrap gap-2">
               {SORTS.map((s) => (
@@ -485,7 +487,7 @@ export function CatalogueApp() {
                   type="button"
                   aria-pressed={filters.sort === s.key}
                   onClick={() => setFilters({ ...filters, sort: s.key })}
-                  className={`rounded-full border px-3.5 py-2 text-sm font-bold ${filters.sort === s.key ? "border-paper bg-paper text-ink" : "border-line-dark text-paper"}`}
+                  className={`rounded-full border px-3.5 py-2 text-sm font-bold ${filters.sort === s.key ? "border-royal bg-royal text-white" : "border-line-dark text-paper"}`}
                 >
                   {s.label}
                 </button>
@@ -499,13 +501,13 @@ export function CatalogueApp() {
               className="mt-5 flex w-full items-center justify-between rounded-2xl bg-ink px-4 py-3 text-left text-sm font-bold"
             >
               In stock only
-              <span className={`relative h-6 w-11 rounded-full transition-colors ${filters.hideSoldOut ? "bg-sky" : "bg-ink-3"}`}>
+              <span className={`relative h-6 w-11 rounded-full transition-colors ${filters.hideSoldOut ? "bg-royal" : "bg-ink-3"}`}>
                 <span className={`absolute top-1 size-4 rounded-full bg-paper transition-transform ${filters.hideSoldOut ? "translate-x-6" : "translate-x-1"}`} />
               </span>
             </button>
           </div>
           <div className="border-t border-line-dark p-3">
-            <button type="button" onClick={() => sheetRef.current?.close()} className="h-12 w-full rounded-full bg-paper text-base font-bold text-ink">
+            <button type="button" onClick={() => sheetRef.current?.close()} className="h-12 w-full rounded-full text-base font-bold bg-royal text-white shadow-[0_16px_40px_-16px_rgba(36,86,224,0.95)] hover:bg-royal-deep">
               Show {shown.length} {shown.length === 1 ? "watch" : "watches"}
             </button>
           </div>
@@ -518,7 +520,7 @@ export function CatalogueApp() {
 /** Shown while the visit is being checked (also the prerendered page before the app starts). */
 export function CatalogueLoading() {
   return (
-    <div role="status" aria-live="polite" className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-ink px-6 text-paper">
+    <div role="status" aria-live="polite" className="vk-customer flex min-h-dvh flex-col items-center justify-center gap-5 bg-ink px-6 text-paper">
       <Monogram className="w-14" />
       <span aria-hidden className="size-6 animate-spin rounded-full border-2 border-paper/25 border-t-paper" />
       <span className="text-sm font-semibold text-mist">Loading…</span>
@@ -530,7 +532,7 @@ function SectionHead({ id, kicker, title, note }: { id: string; kicker: string; 
   return (
     <div className="reveal flex items-end justify-between gap-4 border-b border-line-dark pb-4 sm:pb-5">
       <div className="min-w-0">
-        <p className="text-[0.68rem] font-bold uppercase tracking-[0.22em] text-sky sm:text-xs">{kicker}</p>
+        <p className="text-[0.68rem] font-bold uppercase tracking-[0.22em] text-royal-text sm:text-xs">{kicker}</p>
         <h2 id={id} className="mt-2 break-words font-display text-[1.3rem] uppercase leading-tight text-paper min-[400px]:text-[1.45rem] sm:mt-3 sm:text-[2.2rem] lg:text-[2.6rem]">
           {title}
         </h2>
@@ -562,19 +564,19 @@ function BrandTile({
       <button type="button" onClick={onClick} aria-pressed={active} className="group block w-full text-left">
         <span
           className={`relative flex aspect-square items-center justify-center overflow-hidden border bg-ink-2 transition-colors duration-300 ${
-            active ? "border-sky" : "border-line-dark group-hover:border-mist/40"
+            active ? "border-royal" : "border-line-dark group-hover:border-mist/40"
           }`}
         >
           {cover ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={cover} alt="" className="size-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.06]" draggable={false} loading="lazy" />
           ) : (
-            <LayoutGrid className={`size-8 transition-colors ${active ? "text-sky" : "text-slate group-hover:text-mist"}`} strokeWidth={1.75} aria-hidden />
+            <LayoutGrid className={`size-8 transition-colors ${active ? "text-royal-text" : "text-slate group-hover:text-mist"}`} strokeWidth={1.75} aria-hidden />
           )}
-          {active && <span className="absolute inset-x-0 bottom-0 h-1 bg-sky" aria-hidden />}
+          {active && <span className="absolute inset-x-0 bottom-0 h-1 bg-royal" aria-hidden />}
         </span>
         <span className="mt-3 flex items-baseline justify-between gap-2">
-          <span className={`truncate text-[0.95rem] font-extrabold transition-colors sm:text-base ${active ? "text-sky" : "text-paper"}`}>{label}</span>
+          <span className={`truncate text-[0.95rem] font-extrabold transition-colors sm:text-base ${active ? "text-royal-text" : "text-paper"}`}>{label}</span>
           <span className="shrink-0 text-xs font-semibold text-slate">{sub}</span>
         </span>
       </button>
@@ -589,7 +591,7 @@ function SortSelect({ value, onChange }: { value: SortKey; onChange: (v: SortKey
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as SortKey)}
-        className="h-12 cursor-pointer appearance-none rounded-full border border-line-dark bg-ink-2 pl-5 pr-11 text-sm font-bold text-paper focus:border-sky focus:outline-none"
+        className="h-12 cursor-pointer appearance-none rounded-full border border-line-dark bg-ink-2 pl-5 pr-11 text-sm font-bold text-paper focus:border-royal focus:outline-none"
       >
         {SORTS.map((s) => (
           <option key={s.key} value={s.key}>

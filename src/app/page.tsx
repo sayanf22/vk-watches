@@ -7,7 +7,7 @@ export const dynamic = "force-static";
 /** Access page: only the logo and the access code box. Large screens add a photo panel on the right. */
 export default function AccessPage() {
   return (
-    <div className="relative isolate min-h-dvh overflow-x-clip bg-ink lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div className="vk-customer relative isolate min-h-dvh overflow-x-clip bg-ink lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div className="flex min-h-dvh flex-col">
         <header className="shell relative z-10 flex items-center justify-center pt-8 sm:pt-10 lg:justify-start lg:px-14 xl:px-20">
           <Wordmark className="gate-rise w-44 sm:w-56" />

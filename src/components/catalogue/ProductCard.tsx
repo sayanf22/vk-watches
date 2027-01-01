@@ -31,8 +31,9 @@ export function ProductCard({
 
   return (
     <article
+      data-product-id={p.id}
       className={`reveal group relative flex flex-col overflow-hidden rounded-none border bg-ink-2 transition-colors duration-300 ${
-        inList ? "border-sky/70" : "border-line-dark hover:border-mist/35"
+        inList ? "border-royal" : "border-line-dark hover:border-mist/35"
       }`}
     >
       <button
@@ -54,17 +55,15 @@ export function ProductCard({
               className="absolute inset-0 size-full opacity-0 transition-opacity duration-500 group-hover:opacity-100"
             />
           )}
-          <div className="absolute left-2 top-2 flex gap-1.5 sm:left-3 sm:top-3">
-            {p.soldOut ? (
-              <span className="rounded-full bg-ink px-2 py-0.5 text-[0.62rem] font-extrabold uppercase tracking-[0.1em] text-paper sm:px-2.5 sm:py-1 sm:text-[0.68rem]">
-                Sold out
-              </span>
-            ) : p.isNew ? (
-              <span className="rounded-full bg-sky px-2 py-0.5 text-[0.62rem] font-extrabold uppercase tracking-[0.1em] text-ink sm:px-2.5 sm:py-1 sm:text-[0.68rem]">
-                New
-              </span>
-            ) : null}
-          </div>
+          {p.soldOut ? (
+            <span className="absolute right-0 top-0 bg-ink px-2.5 py-1 text-[0.62rem] font-extrabold uppercase tracking-[0.14em] text-paper sm:px-3 sm:py-1.5 sm:text-[0.68rem]">
+              Sold out
+            </span>
+          ) : p.isNew ? (
+            <span className="absolute right-0 top-0 bg-royal px-2.5 py-1 text-[0.62rem] font-extrabold uppercase tracking-[0.14em] text-white sm:px-3 sm:py-1.5 sm:text-[0.68rem]">
+              New
+            </span>
+          ) : null}
           {p.photos.length > 1 && (
             <span className="absolute bottom-2 left-2 hidden rounded-full bg-ink/80 px-2 py-0.5 text-[0.68rem] font-bold text-paper sm:bottom-3 sm:left-3 sm:block">
               {p.photos.length} photos
@@ -72,7 +71,7 @@ export function ProductCard({
           )}
         </div>
         <div className="flex flex-1 flex-col px-3 pb-3 pt-3 sm:px-4 sm:pb-4 sm:pt-4">
-          <span className="text-[0.66rem] font-bold uppercase tracking-[0.2em] text-sky sm:text-[0.7rem]">{p.brand}</span>
+          <span className="text-[0.66rem] font-bold uppercase tracking-[0.2em] text-royal-text sm:text-[0.7rem]">{p.brand}</span>
           <span className="mt-1 line-clamp-2 text-[0.9rem] font-bold leading-snug text-paper sm:mt-1.5 sm:text-[1.05rem]">{p.name}</span>
           <span className="mt-0.5 hidden truncate text-xs font-semibold text-slate sm:mt-1 sm:block">
             {p.code}
@@ -93,7 +92,7 @@ export function ProductCard({
         aria-label={inList ? `Remove ${p.name} from my list` : `Add ${p.name} to my list`}
         title={inList ? "In your list" : "Add to my list"}
         className={`absolute bottom-2.5 right-2.5 flex size-8 items-center justify-center rounded-full transition-[background-color,transform] duration-300 active:scale-90 sm:bottom-3.5 sm:right-3.5 sm:size-10 ${
-          inList ? "bg-sky text-ink" : "bg-paper text-ink hover:rotate-90 hover:bg-white"
+          inList ? "bg-paper text-royal" : "bg-royal text-white shadow-[0_10px_24px_-10px_rgba(36,86,224,0.9)] hover:rotate-90 hover:bg-royal-deep"
         }`}
       >
         {inList ? <Check className="size-5" strokeWidth={2.75} aria-hidden /> : <Plus className="size-5" strokeWidth={2.75} aria-hidden />}

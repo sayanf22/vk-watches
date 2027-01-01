@@ -98,10 +98,10 @@ export function AccessGate() {
           const active = i === current && step !== "in";
           return (
             <li key={s.key} className="flex flex-col gap-1.5 sm:gap-2">
-              <span className={`h-1.5 rounded-full transition-colors duration-500 ${complete ? "bg-sky" : active ? "bg-paper" : "bg-ink-3"}`} />
+              <span className={`h-1.5 rounded-full transition-colors duration-500 ${complete ? "bg-royal" : active ? "bg-paper" : "bg-ink-3"}`} />
               <span
                 className={`flex items-center gap-1.5 text-[0.7rem] font-bold uppercase tracking-[0.14em] sm:text-xs ${
-                  active ? "text-paper" : complete ? "text-sky" : "text-slate"
+                  active ? "text-paper" : complete ? "text-royal-text" : "text-slate"
                 }`}
                 aria-current={active ? "step" : undefined}
               >
@@ -144,7 +144,7 @@ export function AccessGate() {
               spellCheck={false}
               placeholder="Type your code"
               autoFocus
-              className={`mt-2 h-14 w-full rounded-[var(--radius-field)] border border-line-dark bg-ink px-5 text-center text-paper placeholder:font-sans placeholder:text-base placeholder:tracking-normal placeholder:text-slate focus:border-sky focus:outline-none sm:h-16 ${
+              className={`mt-2 h-14 w-full rounded-[var(--radius-field)] border border-line-dark bg-ink px-5 text-center text-paper placeholder:font-sans placeholder:text-base placeholder:tracking-normal placeholder:text-slate focus:border-royal focus:outline-none sm:h-16 ${
                 code ? "font-display text-lg tracking-[0.2em] sm:text-2xl" : "text-base"
               }`}
             />
@@ -174,12 +174,12 @@ export function AccessGate() {
               autoComplete="name"
               autoFocus
               placeholder="Your name"
-              className="mt-2 h-12 w-full rounded-[var(--radius-field)] border border-line-dark bg-ink px-4 text-base text-paper placeholder:text-slate focus:border-sky focus:outline-none sm:h-14 sm:px-5 sm:text-lg"
+              className="mt-2 h-12 w-full rounded-[var(--radius-field)] border border-line-dark bg-ink px-4 text-base text-paper placeholder:text-slate focus:border-royal focus:outline-none sm:h-14 sm:px-5 sm:text-lg"
             />
             <label htmlFor="mobile" className="mt-4 block text-sm font-semibold text-mist sm:mt-5">
               Mobile number
             </label>
-            <div className="mt-2 flex h-12 items-stretch overflow-hidden rounded-[var(--radius-field)] border border-line-dark bg-ink focus-within:border-sky sm:h-14">
+            <div className="mt-2 flex h-12 items-stretch overflow-hidden rounded-[var(--radius-field)] border border-line-dark bg-ink focus-within:border-royal sm:h-14">
               <span className="flex items-center border-r border-line-dark px-4 text-base font-semibold text-mist sm:text-lg">+91</span>
               <input
                 id="mobile"
@@ -214,7 +214,7 @@ export function AccessGate() {
 
         {step === "in" && (
           <div className="animate-rise py-3 text-center">
-            <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-sky text-ink">
+            <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-royal text-white">
               <Check className="size-7" aria-hidden />
             </span>
             <h2 className="mt-5 text-xl font-bold tracking-tight text-paper sm:text-2xl">Welcome, {name.split(" ")[0]}</h2>
@@ -229,7 +229,7 @@ export function AccessGate() {
 function Heading({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
     <div>
-      <span className="flex size-10 items-center justify-center rounded-2xl bg-ink-3 text-sky sm:size-11">{icon}</span>
+      <span className="flex size-10 items-center justify-center rounded-2xl bg-ink-3 text-royal-text sm:size-11">{icon}</span>
       <h2 className="mt-4 text-xl font-bold tracking-tight text-paper sm:mt-5 sm:text-3xl">{title}</h2>
       <p className="mt-1.5 text-sm text-mist sm:mt-2 sm:text-base">{children}</p>
     </div>
@@ -249,7 +249,7 @@ function PrimaryButton({ busy, children }: { busy: boolean; children: React.Reac
     <button
       type="submit"
       disabled={busy}
-      className="mt-2 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-paper px-6 text-base font-bold text-ink transition-colors hover:bg-white disabled:cursor-wait disabled:bg-mist sm:h-14"
+      className="mt-2 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full px-6 text-base font-bold transition-colors bg-royal text-white shadow-[0_16px_40px_-16px_rgba(36,86,224,0.95)] hover:bg-royal-deep disabled:cursor-wait disabled:bg-slate sm:h-14"
     >
       {busy ? <span aria-label="Please wait" className="size-5 animate-spin rounded-full border-2 border-ink/25 border-t-ink" /> : children}
     </button>

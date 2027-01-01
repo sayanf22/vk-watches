@@ -139,7 +139,7 @@ export function HeroSlider({ onAction, premiumAvailable }: { onAction: (a: HeroA
           type="button"
           onClick={() => go(idx + 1, 1)}
           aria-label={`Next: ${next.title.join(" ")}`}
-          className="group absolute bottom-6 right-6 z-10 hidden items-center gap-3 rounded-2xl border border-white/15 bg-ink/70 p-2 pr-4 text-left backdrop-blur-md transition-colors hover:border-sky/60 lg:flex"
+          className="group absolute bottom-6 right-6 z-10 hidden items-center gap-3 rounded-2xl border border-white/15 bg-ink/70 p-2 pr-4 text-left backdrop-blur-md transition-colors hover:border-royal lg:flex"
         >
           <span className="relative size-16 overflow-hidden rounded-xl">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -155,7 +155,7 @@ export function HeroSlider({ onAction, premiumAvailable }: { onAction: (a: HeroA
         {/* Text panel: curved solid panel over the photo, like the brand artwork */}
         <div className="hero-panel relative z-[5] mt-[17rem] flex flex-col rounded-t-[1.75rem] bg-ink px-5 pb-5 pt-6 sm:mt-[21.5rem] sm:rounded-t-[2.25rem] sm:px-8 sm:pb-7 sm:pt-8 lg:mt-0 lg:min-h-[clamp(34rem,74vh,46rem)] lg:w-[48%] lg:rounded-r-[clamp(10rem,22vw,23rem)] lg:rounded-tl-none lg:px-10 lg:py-12 xl:px-14 2xl:px-16">
           <div key={`t-${cycle}`} aria-live="polite" className="flex flex-1 flex-col">
-            <p className="hero-fade text-[0.7rem] font-bold uppercase tracking-[0.22em] text-sky sm:text-xs">
+            <p className="hero-fade text-[0.7rem] font-bold uppercase tracking-[0.22em] text-royal-text sm:text-xs">
               <span className="text-paper">{String(idx + 1).padStart(2, "0")}</span>
               <span className="mx-2 text-slate">/</span>
               {s.eyebrow}
@@ -177,10 +177,10 @@ export function HeroSlider({ onAction, premiumAvailable }: { onAction: (a: HeroA
                 <button
                   type="button"
                   onClick={() => onAction(s.action)}
-                  className="group inline-flex h-12 items-center gap-2.5 rounded-full bg-paper pl-6 pr-2 text-[0.95rem] font-bold text-ink transition-colors hover:bg-white sm:h-14 sm:text-base"
+                  className="group inline-flex h-12 items-center gap-2.5 rounded-full pl-6 pr-2 text-[0.95rem] font-bold transition-colors bg-royal text-white shadow-[0_16px_40px_-16px_rgba(36,86,224,0.95)] hover:bg-royal-deep sm:h-14 sm:text-base"
                 >
                   {s.cta}
-                  <span className="flex size-8 items-center justify-center rounded-full bg-ink text-paper transition-transform group-hover:translate-y-0.5 sm:size-10">
+                  <span className="flex size-8 items-center justify-center rounded-full bg-white text-royal transition-transform group-hover:translate-y-0.5 sm:size-10">
                     <ArrowDown className="size-4" aria-hidden />
                   </span>
                 </button>
@@ -208,7 +208,7 @@ export function HeroSlider({ onAction, premiumAvailable }: { onAction: (a: HeroA
                       {i === idx && (
                         <span
                           key={cycle}
-                          className={`block h-full rounded-full bg-sky ${still ? "w-full" : "hero-progress"}`}
+                          className={`block h-full rounded-full bg-royal ${still ? "w-full" : "hero-progress"}`}
                           style={{ animationDuration: `${SLIDE_MS}ms`, animationPlayState: running ? "running" : "paused" }}
                           onAnimationEnd={() => go(idx + 1, 1)}
                         />
@@ -240,7 +240,7 @@ function ArrowButton({ label, onClick, children }: { label: string; onClick: () 
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="hero-arrow flex size-10 items-center justify-center rounded-full border border-line-dark text-paper transition-colors hover:border-paper hover:bg-paper hover:text-ink sm:size-12"
+      className="hero-arrow flex size-10 items-center justify-center rounded-full border border-line-dark text-paper transition-colors hover:border-royal hover:bg-royal hover:text-white sm:size-12"
     >
       {children}
     </button>

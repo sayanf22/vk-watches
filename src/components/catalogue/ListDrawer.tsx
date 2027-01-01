@@ -66,7 +66,7 @@ export function ListDrawer({
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
       aria-label="My list"
-      className="list-dialog m-0 mt-auto h-[92dvh] max-h-none w-full max-w-none overflow-hidden rounded-t-[2rem] border-t border-line-dark bg-ink-2 p-0 text-paper backdrop:bg-black/70 sm:ml-auto sm:mr-0 sm:mt-0 sm:h-dvh sm:w-[30rem] sm:rounded-none sm:rounded-l-[2rem] sm:border-l sm:border-t-0"
+      className="list-dialog vk-customer m-0 mt-auto h-[92dvh] max-h-none w-full max-w-none overflow-hidden rounded-t-[2rem] border-t border-line-dark bg-ink-2 p-0 text-paper backdrop:bg-black/70 sm:ml-auto sm:mr-0 sm:mt-0 sm:h-dvh sm:w-[30rem] sm:rounded-none sm:rounded-l-[2rem] sm:border-l sm:border-t-0"
     >
       {open && (
         <div className="flex h-full flex-col">
@@ -89,7 +89,7 @@ export function ListDrawer({
 
           {rows.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
-              <span className="flex size-16 items-center justify-center rounded-full bg-ink-3 text-sky">
+              <span className="flex size-16 items-center justify-center rounded-full bg-ink-3 text-royal-text">
                 <ListChecks className="size-7" aria-hidden />
               </span>
               <p className="mt-5 text-lg font-bold">Your list is empty</p>
@@ -102,7 +102,7 @@ export function ListDrawer({
             </div>
           ) : (
             <>
-              <div className="flex-1 overflow-y-auto overscroll-contain px-3 sm:px-4">
+              <div className="no-scrollbar flex-1 overflow-y-auto overscroll-contain px-3 sm:px-4">
                 <p className="mx-2 mb-3 rounded-2xl bg-ink px-4 py-3 text-xs font-semibold text-mist">
                   Quantity is optional. Set it for watches you know you want, leave the rest empty.
                 </p>
@@ -150,7 +150,7 @@ export function ListDrawer({
                     value={note}
                     onChange={(e) => setNote(e.target.value.slice(0, 300))}
                     placeholder="e.g. Need these by Friday, or ask about other colours"
-                    className="mt-2 min-h-20 w-full rounded-2xl border border-line-dark bg-ink px-4 py-3 text-sm text-paper placeholder:text-slate focus:border-sky focus:outline-none"
+                    className="mt-2 min-h-20 w-full rounded-2xl border border-line-dark bg-ink px-4 py-3 text-sm text-paper placeholder:text-slate focus:border-royal focus:outline-none"
                   />
                 </label>
               </div>
@@ -166,7 +166,7 @@ export function ListDrawer({
                   href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-4 inline-flex h-14 w-full items-center justify-center gap-2.5 rounded-full bg-paper text-base font-bold text-ink hover:bg-white"
+                  className="mt-4 inline-flex h-14 w-full items-center justify-center gap-2.5 rounded-full text-base font-bold transition-colors bg-royal text-white shadow-[0_16px_40px_-16px_rgba(36,86,224,0.95)] hover:bg-royal-deep"
                 >
                   <MessageCircle className="size-5" aria-hidden /> Send list on WhatsApp
                 </a>

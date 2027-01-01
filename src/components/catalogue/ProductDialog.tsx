@@ -75,9 +75,13 @@ export function ProductDialog({
 
   const requestClose = () => {
     const d = ref.current;
-    if (!d || closing.current) return;
+    if (!d || closing.current || !product) return;
     closing.current = true;
-    animateClose(d, onClose);
+    // The card this watch came from, so the photo can fly back into it.
+    const card = document.querySelector(`[data-product-id="${CSS.escape(product.id)}"] [data-card-photo]`);
+    const shown = d.querySelector<HTMLImageElement>("[data-gallery-frame] img");
+    // animateClose closes the dialog itself; the dialog's close event then calls onClose once.
+    animateClose(d, card?.getBoundingClientRect() ?? null, shown?.currentSrc || product.photos[0]?.src, () => {});
   };
 
   const p = product;
@@ -97,10 +101,10 @@ export function ProductDialog({
         if (e.target === ref.current) requestClose();
       }}
       aria-label={p ? `${p.brand} ${p.name}` : "Product"}
-      className="product-dialog m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-line-dark bg-ink p-0 text-paper backdrop:bg-black/80 sm:m-auto sm:h-auto sm:max-h-[min(92dvh,62rem)] sm:w-[calc(100%-3rem)] sm:max-w-[74rem] sm:rounded-[2rem] sm:border"
+      className="product-dialog vk-customer m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-line-dark bg-ink p-0 text-paper backdrop:bg-black/85 sm:m-auto sm:h-auto sm:max-h-[min(92dvh,62rem)] sm:w-[calc(100%-3rem)] sm:max-w-[74rem] sm:rounded-[2rem] sm:border"
     >
       {p && (
-        <div ref={bodyRef} className="flex h-full max-h-[inherit] flex-col overflow-y-auto overscroll-contain">
+        <div ref={bodyRef} className="flex h-full max-h-[inherit] flex-col overflow-y-auto overscroll-contain no-scrollbar">
           <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-ink/90 px-4 py-3 backdrop-blur-md sm:px-7 sm:py-4">
             <span className="text-xs font-bold uppercase tracking-[0.16em] text-mist">
               {p.category} <span className="text-slate">/</span> {p.brand}
@@ -122,8 +126,8 @@ export function ProductDialog({
 
             <div className="flex flex-col gap-6">
               <div data-rise>
-                <span className="text-xs font-bold uppercase tracking-[0.18em] text-sky">{p.brand}</span>
-                <h2 className="mt-2 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">{p.name}</h2>
+                <span className="text-xs font-bold uppercase tracking-[0.22em] text-royal-text">{p.brand}</span>
+                <h2 className="mt-2 font-display text-[1.7rem] uppercase leading-tight sm:text-[2.3rem]">{p.name}</h2>
                 <span className="mt-1.5 block text-sm font-semibold text-slate">Code {p.code}</span>
               </div>
 
@@ -141,10 +145,10 @@ export function ProductDialog({
               </div>
 
               {p.allPrices && (
-                <div data-rise className="grid grid-cols-3 gap-2 rounded-2xl border border-dashed border-sky/50 p-3 text-center">
+                <div data-rise className="grid grid-cols-3 gap-2 rounded-2xl border border-dashed border-royal/60 p-3 text-center">
                   {(Object.keys(TYPE_LABEL) as CustomerType[]).map((t) => (
                     <div key={t}>
-                      <p className="text-[0.68rem] font-bold uppercase tracking-[0.1em] text-sky">{TYPE_LABEL[t]}</p>
+                      <p className="text-[0.68rem] font-bold uppercase tracking-[0.1em] text-royal-text">{TYPE_LABEL[t]}</p>
                       <p className="text-base font-extrabold">{formatPrice(p.allPrices![t])}</p>
                     </div>
                   ))}
@@ -180,15 +184,15 @@ export function ProductDialog({
                       <button
                         type="button"
                         onClick={onRemove}
-                        className="inline-flex h-14 items-center justify-center gap-2 rounded-full border border-sky bg-sky/10 px-4 text-[0.95rem] font-bold text-sky transition-[background-color,transform] hover:bg-sky/20 active:scale-[.98]"
+                        className="inline-flex h-14 items-center justify-center gap-2 rounded-full border border-royal bg-royal/15 px-4 text-[0.95rem] font-bold text-paper transition-[background-color,transform] hover:bg-royal/25 active:scale-[.98]"
                       >
-                        <Check className="size-5" aria-hidden /> In my list
+                        <Check className="size-5 text-royal-text" aria-hidden /> In my list
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={() => onAdd(draftQty)}
-                        className="inline-flex h-14 items-center justify-center gap-2 rounded-full border border-line-dark px-4 text-[0.95rem] font-bold text-paper transition-[border-color,transform] hover:border-mist/50 active:scale-[.98]"
+                        className="inline-flex h-14 items-center justify-center gap-2 rounded-full bg-royal px-4 text-[0.95rem] font-bold text-white shadow-[0_14px_36px_-14px_rgba(36,86,224,0.9)] transition-[background-color,transform] hover:bg-royal-deep active:scale-[.98]"
                       >
                         <ListPlus className="size-5" aria-hidden /> Add to my list
                       </button>
@@ -197,7 +201,7 @@ export function ProductDialog({
                       href={enquiry}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex h-14 items-center justify-center gap-2 rounded-full bg-paper px-4 text-[0.95rem] font-bold text-ink transition-[background-color,transform] hover:bg-white active:scale-[.98]"
+                      className="inline-flex h-14 items-center justify-center gap-2 rounded-full border border-line-dark bg-ink-2 px-4 text-[0.95rem] font-bold text-paper transition-[border-color,transform] hover:border-mist/50 active:scale-[.98]"
                     >
                       <MessageCircle className="size-5" aria-hidden /> WhatsApp
                     </a>

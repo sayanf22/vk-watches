@@ -28,7 +28,7 @@ export function SessionTimer({ expiresAt, onExpire }: { expiresAt: number; onExp
   return (
     <span
       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-xs font-bold sm:text-sm ${
-        low ? "bg-sky text-ink" : "bg-ink-3 text-mist"
+        low ? "bg-royal text-white" : "bg-ink-3 text-mist"
       }`}
       title="Your session ends automatically"
     >

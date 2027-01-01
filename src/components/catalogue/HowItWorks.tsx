@@ -76,7 +76,7 @@ export function HelpSteps({ steps, tone = "dark" }: { steps: HelpStep[]; tone?: 
       {steps.map((s, i) => (
         <li key={s.title} className={`flex gap-4 rounded-2xl p-4 ${dark ? "bg-ink" : "bg-paper"}`}>
           <span
-            className={`flex size-11 shrink-0 items-center justify-center rounded-2xl ${dark ? "bg-ink-3 text-sky" : "bg-white text-ink"}`}
+            className={`flex size-11 shrink-0 items-center justify-center rounded-2xl ${dark ? "bg-ink-3 text-royal-text" : "bg-white text-ink"}`}
           >
             <s.icon className="size-5" aria-hidden />
           </span>
@@ -88,7 +88,7 @@ export function HelpSteps({ steps, tone = "dark" }: { steps: HelpStep[]; tone?: 
               <ul className={`mt-2 flex flex-col gap-1 text-sm ${dark ? "text-mist" : "text-slate"}`}>
                 {s.points.map((pt) => (
                   <li key={pt} className="flex gap-2">
-                    <span className={`mt-2 size-1.5 shrink-0 rounded-full ${dark ? "bg-sky" : "bg-ink"}`} aria-hidden />
+                    <span className={`mt-2 size-1.5 shrink-0 rounded-full ${dark ? "bg-royal" : "bg-ink"}`} aria-hidden />
                     {pt}
                   </li>
                 ))}
@@ -115,20 +115,20 @@ export function HowItWorksDialog({ open, onClose }: { open: boolean; onClose: ()
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
       aria-label="How it works"
-      className="admin-dialog m-0 mt-auto max-h-[94dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] border border-line-dark bg-ink-2 p-0 text-paper backdrop:bg-black/75 sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-2xl sm:rounded-[1.75rem]"
+      className="admin-dialog vk-customer m-0 mt-auto max-h-[94dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] border border-line-dark bg-ink-2 p-0 text-paper backdrop:bg-black/75 sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-2xl sm:rounded-[1.75rem]"
     >
       {open && (
         <div className="flex max-h-[94dvh] flex-col">
           <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-5 sm:px-6">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-sky">Guide</p>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-royal-text">Guide</p>
               <h2 className="text-xl font-extrabold sm:text-2xl">How the catalogue works</h2>
             </div>
             <button type="button" aria-label="Close" onClick={onClose} className="flex size-11 items-center justify-center rounded-full bg-ink-3">
               <X className="size-5" aria-hidden />
             </button>
           </div>
-          <div className="overflow-y-auto overscroll-contain px-3 pb-3 sm:px-4">
+          <div className="no-scrollbar overflow-y-auto overscroll-contain px-3 pb-3 sm:px-4">
             <div className="px-1 pb-3">
               <DemoPlayer demo={customerDemo} autoplay />
               <p className="mt-2 px-1 text-xs font-semibold text-slate">A short tour. Tap it to pause, or read the steps below.</p>

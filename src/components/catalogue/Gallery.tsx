@@ -92,7 +92,7 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
               aria-label={`Show photo ${i + 1}`}
               onClick={() => go(i, i > index ? 1 : -1)}
               className={`size-16 overflow-hidden border-2 transition-[border-color,opacity] sm:size-20 ${
-                i === index ? "border-sky" : "border-transparent opacity-60 hover:opacity-100"
+                i === index ? "border-royal" : "border-transparent opacity-60 hover:opacity-100"
               }`}
             >
               <ProductPhoto photo={ph} className="size-full" />
