@@ -8,3 +8,8 @@ PASSWORD_PEPPER=<64 hex chars>
 # Used once, for the Super Admin's first sign-in; the password is then stored as a hash
 # and this value is ignored. At least 12 characters.
 SUPER_ADMIN_INITIAL_PASSWORD=<at least 12 chars>
+
+# Email (Forgot password, invites) needs RESEND_API_KEY and an https SITE_URL. Don't add them here:
+# never put a real Resend key on this computer's test server. The tests pass a dummy key, the local
+# SITE_URL and a local mailbox with --var flags (see e2e/README.md). Without them, email screens
+# answer "Email is not set up yet".

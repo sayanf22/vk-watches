@@ -51,15 +51,27 @@ The Next.js/OpenNext build itself works on the system Node.
 3. Start the local server in its own window and wait for `Ready on https://127.0.0.1:8787`:
 
    ```powershell
-   powershell -File scripts/wrangler-local.ps1 dev --port 8787 --local-protocol https
+   powershell -File scripts/wrangler-local.ps1 dev --port 8787 --local-protocol https --var R2_BUCKET: --var SITE_URL:https://localhost:8787 --var RESEND_API_KEY:local-test-key --var RESEND_API_URL:http://127.0.0.1:9125/emails
    ```
+
+   The four `--var` flags:
+   - `R2_BUCKET:` (empty) keeps photos in the local D1 (see below).
+   - `SITE_URL:https://localhost:8787` makes email links point at this local server (otherwise
+     they use the live address from `wrangler.jsonc`).
+   - `RESEND_API_KEY:local-test-key` is a dummy key, so email counts as set up. Never put a real
+     Resend key in `.dev.vars` or on this command line.
+   - `RESEND_API_URL:http://127.0.0.1:9125/emails` sends every email to `e2e/mailbox.py`, a small
+     stand-in for Resend that runs **inside the test process** on `127.0.0.1:9125` while
+     `api_logins.py --part reset|invite` or `ui_logins.py` runs. Nothing is sent to Resend or to a
+     real person; test addresses are all `@example.com`. The Worker accepts this override only for
+     `http://127.0.0.1:<port>` or `http://localhost:<port>`.
 
    HTTPS matters: the `__Host-` cookies are `Secure`, so they only work over https, as in production.
    Wrangler rebuilds `src/server/` changes by itself; page changes need step 2 and a restart.
 
    If your `.dev.vars` has `R2_BUCKET` filled but the other R2 values empty, photo uploads answer 500
-   ("Photo storage is not set up completely"). Add `--var R2_BUCKET:` (an empty value) to the command
-   so photos stay in the local D1.
+   ("Photo storage is not set up completely"). That is why the command has `--var R2_BUCKET:` (an
+   empty value): photos stay in the local D1.
 
 4. Run the scripts, in this order on a fresh database:
 
@@ -72,6 +84,10 @@ The Next.js/OpenNext build itself works on the system Node.
    python e2e/api_data.py https://localhost:8787 --part money
    python e2e/ui_help.py https://localhost:8787
    python e2e/ui_e2e.py https://localhost:8787
+   python e2e/api_logins.py https://localhost:8787 --part security
+   python e2e/api_logins.py https://localhost:8787 --part reset
+   python e2e/api_logins.py https://localhost:8787 --part invite
+   python e2e/ui_logins.py https://localhost:8787
    ```
 
    Each line printed is `PASS ...` or `FAIL ...`; the last line is `ALL PASS` or the number of
@@ -86,10 +102,14 @@ The Next.js/OpenNext build itself works on the system Node.
 | `api_data.py --part people` | sync, role limits, codes, team, sessions, customers, settings, catalogue prices, My list |
 | `api_data.py --part products` | photo upload and serving, products, stock add/remove/move/set, Sold out |
 | `api_data.py --part money` | sales, mark paid, returns, Money Manager, repeating entries with cron |
-| `ui_help.py` | help videos, "How this page works", first-run guide, customer guide |
+| `ui_help.py` | help videos, "How this page works", first-run guide, the sign-in page's Forgot password help, customer guide |
 | `ui_e2e.py` | the whole app in the browser for every role, plus every page at 1440, 390 and 360 px |
+| `api_logins.py --part security` | 30-day admin sessions, 12-character passwords, 8-character access codes, the visitor sees the name typed in this visit, customer sign-up with a returning mobile |
+| `api_logins.py --part reset` | Forgot password: the email, no enumeration, hashed single-use links, what a reset does, expiry, newest link wins, rate limits, daily cap, cron clean-up, `scripts/resend-last-link.mjs` against the mailbox |
+| `api_logins.py --part invite` | invites and Super Admin links: invite emails, first password, Resend invite, Send reset link, login IDs, roles, limits, turned-off / renamed / deleted members, failed sends, daily cap |
+| `ui_logins.py` | the sign-in page's Forgot password, Check your email and set-password screens, invites on Team logins, the 12-character check, Who's online for team sign-ins, at 1440, 390 and 360 px |
 
-`ui_e2e.py` saves screenshots to `e2e/out/` (gitignored). `api_data.py` saves a few to `%TEMP%`.
+`ui_e2e.py`, `ui_help.py` and `ui_logins.py` save screenshots to `e2e/out/` (gitignored). `api_data.py` saves a few to `%TEMP%`.
 
 ## R2 photo storage
 

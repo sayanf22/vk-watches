@@ -4,17 +4,21 @@
 
 For the Super Admin, a staff login and an accounts login (made through the API):
   - signs in through the login page; the first-run guide opens by itself; clicks Next through
-    every chapter (one per page plus Change password and Help) and checks it does not open again;
+    every chapter (one per page plus Change password, Forgot password and Help) and checks it
+    does not open again;
   - opens /vk-admin/help, starts every video and steps through every step of each;
   - opens "How this page works" on every page in the role's menu (and on each Money Manager tab,
     checking the tab's own video and steps show) and steps once through its video;
   - checks no page text contains demo leftovers (demo1234, VKW-, Reset demo).
+Signed out, at 1440, 390 and 360 px: /vk-admin -> Forgot password? -> How it works shows the
+Forgot password video (stepped through) and its steps, with no sideways scroll.
 As a customer: enters with a code, opens "How it works" in the catalogue and steps through it.
 Records console errors, page errors and failed tutorial images; all must be zero.
 
 Works on any local database: it resets the Super Admin to the first-login secret and reuses or
 re-creates its own logins.
 """
+import os
 import re
 import time
 
@@ -35,17 +39,18 @@ PAGES = {
 }
 # HELP_ORDER in src/components/admin/help.ts
 ORDER = {
-    "super": ["home", "customers", "sales", "returns", "money", "payment-modes", "online", "codes", "team", "history", "settings", "products", "stock", "warehouses", "categories", "password", "help"],
-    "staff": ["home", "products", "stock", "warehouses", "categories", "password", "help"],
-    "accounts": ["home", "sales", "customers", "returns", "money", "payment-modes", "password", "help"],
+    "super": ["home", "customers", "sales", "returns", "money", "payment-modes", "online", "codes", "team", "history", "settings", "products", "stock", "warehouses", "categories", "password", "forgot", "help"],
+    "staff": ["home", "products", "stock", "warehouses", "categories", "password", "forgot", "help"],
+    "accounts": ["home", "sales", "customers", "returns", "money", "payment-modes", "password", "forgot", "help"],
 }
 TITLES = {
     "home": "Home", "online": "Who's online", "codes": "Access codes", "team": "Team logins", "history": "Login history",
     "settings": "Settings", "help": "Help", "sales": "Sales", "customers": "Customers", "returns": "Goods returns",
     "money": "Money Manager", "payment-modes": "Payment modes", "products": "Products", "stock": "Stock",
-    "warehouses": "Warehouses", "categories": "Categories & brands", "password": "Change password",
+    "warehouses": "Warehouses", "categories": "Categories & brands", "password": "Change password", "forgot": "Forgot password",
 }
 MONEY_TABS = [("Records", "money-records"), ("Stats", "money-stats"), ("Accounts", "money-accounts"), ("Budget", "money-budget"), ("Repeat", "money-repeat")]
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 CAPTION = re.compile(r"^\s*(\d+)/(\d+)")
 
 
@@ -174,7 +179,7 @@ def help_page(page, role):
     page.goto(BASE + "/vk-admin/help", wait_until="load")
     page.wait_for_selector("#help-home", timeout=20000)
     order = ORDER[role]
-    for k in ("help", "password"):
+    for k in ("help", "password", "forgot"):
         ok(page.locator(f"#help-{k}").count() == 1, f"{role} Help page lists '{TITLES[k]}'")
     money_tabs = 5 if "money" in order else 0
     for _, key in MONEY_TABS:
@@ -188,7 +193,8 @@ def help_page(page, role):
         got, n = step_through(root)
         ok(n > 1 and got == n, f"{role} Help: '{title}' plays and steps through all {n} steps ({got}/{n})")
     opens = page.locator("a", has_text=re.compile(r"^Open ")).all_inner_texts()
-    ok(not any("Change password" in t or t.strip() == "Open Help" for t in opens), f"{role} Help: no Open link for Change password or Help itself")
+    ok(not any("Change password" in t or "Forgot password" in t or t.strip() == "Open Help" for t in opens),
+       f"{role} Help: no Open link for Change password, Forgot password or Help itself")
     images_loaded(page, f"{role} Help page")
     no_leftovers(page, f"{role} Help page")
 
@@ -249,6 +255,51 @@ def admin_role(p, role, who, pw):
     br.close()
 
 
+FORGOT_STEPS = 7  # HELP.forgot steps in src/components/admin/help.ts
+
+
+def signed_out_forgot(p):
+    """The sign-in page's Forgot password screen: How it works shows the video and the steps."""
+    br = browser(p)
+    for width, height in ((1440, 900), (390, 844), (360, 780)):
+        ctx = context(br, viewport={"width": width, "height": height})
+        page = ctx.new_page()
+        w = Watch(page, "signed out")
+        page.goto(BASE + "/vk-admin", wait_until="load")
+        page.wait_for_selector("#admin-id", timeout=20000)
+        page.get_by_role("button", name="Forgot password?").click()
+        page.wait_for_selector("#forgot-email", timeout=10000)
+        toggle = page.get_by_role("button", name="How it works")
+        ok(toggle.get_attribute("aria-expanded") == "false" and page.locator("#forgot-help").count() == 0,
+           f"{width} px: the Forgot password screen has a closed How it works button")
+        toggle.click()
+        box = page.locator("#forgot-help")
+        box.wait_for(timeout=10000)
+        ok(toggle.get_attribute("aria-expanded") == "true", f"{width} px: How it works opens")
+        ok(box.locator("h2").first.inner_text().strip() == "Forgot password", f"{width} px: the help title is Forgot password")
+        roots = players(box)
+        if ok(len(roots) == 1, f"{width} px: How it works has one video"):
+            title = roots[0].get_by_role("img", name=re.compile(r"walkthrough$")).first.get_attribute("aria-label")
+            ok(title == "Forgot password walkthrough", f"{width} px: it is the Forgot password video ({title})")
+            got, n = step_through(roots[0])
+            ok(n > 1 and got == n, f"{width} px: the video plays and steps through all {n} steps ({got}/{n})")
+        steps = box.locator("ol > li")
+        ok(steps.count() == FORGOT_STEPS and "Forgot password?" in steps.first.inner_text(),
+           f"{width} px: the steps list shows all {FORGOT_STEPS} steps ({steps.count()})")
+        ok("login ID" in box.inner_text(), f"{width} px: the tips tell login-ID users to ask the Super Admin")
+        images_loaded(page, f"{width} px Forgot password help")
+        over = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+        ok(over <= 1, f"{width} px: no sideways scroll with the help open ({over})")
+        os.makedirs(OUT, exist_ok=True)
+        page.screenshot(path=os.path.join(OUT, f"help-forgot-{width}.png"), full_page=True)
+        toggle.click()
+        ok(page.locator("#forgot-help").count() == 0, f"{width} px: How it works closes again")
+        ok(page.locator("#forgot-email").count() == 1, f"{width} px: the email box is still there")
+        ok(not w.errors, f"{width} px signed out: no console errors, page errors or failed images {w.errors[:4]}")
+        ctx.close()
+    br.close()
+
+
 def customer(p):
     code = d1("SELECT code FROM access_codes WHERE type = 'regular'")[0]["code"]
     br = browser(p)
@@ -293,6 +344,7 @@ def main():
         admin_role(p, "super", SUPER, INITIAL)
         admin_role(p, "staff", STAFF, PW)
         admin_role(p, "accounts", ACCOUNTS, PW)
+        signed_out_forgot(p)
         customer(p)
     finish()
 

@@ -1,11 +1,12 @@
 /* eslint-disable @next/next/no-img-element -- tiny static tutorial images */
 /**
  * Walkthrough scripts: one short "video" per admin page, per Money Manager tab,
- * for the Help page and for changing your password, plus the customer side.
+ * for the Help page, for changing your password and Forgot password (account.tsx), plus the customer side.
  * Each runs on a small copy of the real screen (see mini.tsx).
  */
-import { ArrowLeftRight, ArrowRight, Check, Copy, Eye, ImagePlus, MessageCircle, Pencil, Play, Plus, RefreshCw, Settings2, Star, Trash2 } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Check, Copy, Eye, ImagePlus, Mail, MessageCircle, Pencil, Play, Plus, RefreshCw, Settings2, Star, Trash2 } from "lucide-react";
 import type { Role } from "@/lib/admin/db";
+import { forgotDemo } from "./account";
 import { demo, type AnyDemo } from "./DemoPlayer";
 import {
   IMG,
@@ -310,7 +311,7 @@ const codes = demo({
 const team = demo({
   title: "Team logins",
   theme: "admin",
-  initial: { modal: false, typed: 0, added: false, toast: null as string | null },
+  initial: { modal: false, typed: 0, invite: false, added: false, used: false, toast: null as string | null },
   screen: (s) => (
     <MiniShell
       active="Team logins"
@@ -326,22 +327,40 @@ const team = demo({
             <div className="mt-2 flex flex-col gap-1.5">
               <MField id="f-name" label="Name" value={s.typed >= 1 ? "Sameer" : ""} placeholder="e.g. Ravi" focus={s.typed === 0} />
               <MField id="f-id" label="Email or login ID" value={s.typed >= 2 ? "sameer@gmail.com" : ""} placeholder="e.g. ravi@gmail.com" focus={s.typed === 1} />
-              <MField id="f-pw" label="Password" value="k7mp2wqa9xrt" hint="Share it with them in person or on WhatsApp." />
+              <div>
+                <p className="mb-1 text-[7.5px] font-bold">First sign-in</p>
+                <MSeg items={["Type a password", "Send an invite email"]} active={s.invite ? "Send an invite email" : "Type a password"} idPrefix="first" />
+                {s.invite && <p className="demo-fade mt-1 text-[6.5px] font-semibold text-slate">We email sameer@gmail.com a link to choose their own password. It works once, for 3 days.</p>}
+              </div>
+              {!s.invite && <MField id="f-pw" label="Password" value="k7mp2wqa9xrt" hint="Share it with them in person or on WhatsApp." />}
             </div>
           </MModal>
         ) : null
       }
     >
       <MCard>
-        {[["Ravi", "Staff", "ravi@gmail.com", "last in 2 h ago"], ["Priya", "Accounts", "priya.vk", "last in 1 d ago"], ...(s.added ? [["Sameer", "Staff", "sameer@gmail.com", "never signed in"]] : [])].map(([n, r, id, last], i) => (
-          <div key={n} className={`flex items-center gap-2 px-3 py-2 ${i ? "border-t border-line" : ""} ${n === "Sameer" ? "demo-in" : ""}`}>
-            <span className="flex size-5 items-center justify-center rounded-full bg-paper text-[8px] font-extrabold">{n[0]}</span>
-            <span className="flex-1">
-              <span className="flex items-center gap-1 text-[9px] font-bold">{n} <MBadge tone={r === "Staff" ? "accent" : "warn"}>{r}</MBadge></span>
-              <span className="block text-[7px] font-semibold text-slate">Login: {id} · {last}</span>
+        {[
+          { n: "Ravi", r: "Staff", id: "ravi@gmail.com", last: "last in 2 h ago", email: true, pending: false, used: false },
+          { n: "Priya", r: "Accounts", id: "priya.vk", last: "last in 1 d ago", email: false, pending: false, used: false },
+          ...(s.added ? [{ n: "Sameer", r: "Staff", id: "sameer@gmail.com", last: s.used ? "last in just now" : "invite sent just now", email: true, pending: !s.used, used: s.used }] : []),
+        ].map((m, i) => (
+          <div key={m.n} className={`flex items-center gap-2 px-3 py-2 ${i ? "border-t border-line" : ""} ${m.n === "Sameer" ? "demo-in" : ""}`}>
+            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-paper text-[8px] font-extrabold">{m.n[0]}</span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1 text-[9px] font-bold">
+                {m.n} <MBadge tone={m.r === "Staff" ? "accent" : "warn"}>{m.r}</MBadge>
+                {m.pending && <MBadge tone="warn">Invite not used yet</MBadge>}
+                {m.used && <MBadge tone="ok">Invite used</MBadge>}
+              </span>
+              <span className="block truncate text-[7px] font-semibold text-slate">Login: {m.id} · {m.last}</span>
             </span>
-            <MBtn id={i === 0 ? "new-pw" : undefined} tone="light">New password</MBtn>
-            <MBtn id={i === 0 ? "edit" : undefined} tone="light">Edit</MBtn>
+            {m.email && (
+              <MBtn id={m.n === "Sameer" ? "resend" : m.n === "Ravi" ? "reset-link" : undefined} tone="light">
+                <Mail className="size-2.5" /> {m.pending ? "Resend invite" : "Send reset link"}
+              </MBtn>
+            )}
+            <MBtn id={m.n === "Ravi" ? "new-pw" : undefined} tone="light">New password</MBtn>
+            <MBtn id={m.n === "Ravi" ? "edit" : undefined} tone="light">Edit</MBtn>
           </div>
         ))}
       </MCard>
@@ -352,9 +371,14 @@ const team = demo({
     { say: "Tap Add login.", at: "add-login", tap: true, then: (s) => ({ ...s, modal: true }) },
     { say: "Pick Staff or Accounts and type their name.", at: "f-name", then: (s) => ({ ...s, typed: 1 }) },
     { say: "Type their email address, or any short login ID. They type it to sign in.", at: "f-id", then: (s) => ({ ...s, typed: 2 }) },
-    { say: "We make a password for you. Share it with them in person or on WhatsApp.", at: "f-pw" },
-    { say: "Tap Add login. They can sign in straight away, and change the password later from their menu.", at: "save-login", tap: true, then: (s) => ({ ...s, modal: false, added: true, toast: "Login made for Sameer" }) },
-    { say: "Forgot password? Tap New password. Edit renames a login, changes the role, or turns it off.", at: "new-pw", then: (s) => ({ ...s, toast: null }) },
+    { say: "First sign-in, Type a password: we make one for you to share in person or on WhatsApp. A login ID without @ always uses this.", at: "f-pw", ms: 3200 },
+    { say: "Or tap Send an invite email. We email them a link to choose their own password. It works once, for 3 days.", at: "first-Send an invite email", tap: true, then: (s) => ({ ...s, invite: true }), ms: 3200 },
+    { say: "Tap Add login. The invite is on its way.", at: "save-login", tap: true, then: (s) => ({ ...s, modal: false, added: true, toast: "Invite sent to sameer@gmail.com" }) },
+    { say: "Until Sameer sets a password, his row shows Invite not used yet. No email? Tap Resend invite, then tap again to confirm. The old link stops working.", at: "resend", tap: true, ms: 3400, then: (s) => ({ ...s, toast: "Invite sent to sameer@gmail.com" }) },
+    { say: "Once he has chosen a password, the row shows Invite used, and he signs in like everyone else.", ms: 3000, then: (s) => ({ ...s, used: true, toast: null }) },
+    { say: "Someone forgot their password? Send reset link emails them a link to choose a new one (it works for 3 days).", at: "reset-link", ms: 3000 },
+    { say: "Or tap New password to type one and share it. Logins without an email only have New password.", at: "new-pw" },
+    { say: "Edit renames a login, changes the role, or turns it off. A turned-off login's email links stop working.", at: "edit" },
   ],
 });
 
@@ -1384,9 +1408,9 @@ const paymentModes = demo({
 /* ---------------- Help page ---------------- */
 
 const HELP_CHIPS: Record<Role, string[]> = {
-  super: ["Home", "Customers", "Sales", "Goods returns", "Money Manager", "Payment modes", "Who's online", "Access codes", "Team logins", "Login history", "Settings", "Products", "Stock", "Warehouses", "Categories & brands", "Change password", "Help", "What customers see"],
-  staff: ["Home", "Products", "Stock", "Warehouses", "Categories & brands", "Change password", "Help", "What customers see"],
-  accounts: ["Home", "Sales", "Customers", "Goods returns", "Money Manager", "Payment modes", "Change password", "Help", "What customers see"],
+  super: ["Home", "Customers", "Sales", "Goods returns", "Money Manager", "Payment modes", "Who's online", "Access codes", "Team logins", "Login history", "Settings", "Products", "Stock", "Warehouses", "Categories & brands", "Change password", "Forgot password", "Help", "What customers see"],
+  staff: ["Home", "Products", "Stock", "Warehouses", "Categories & brands", "Change password", "Forgot password", "Help", "What customers see"],
+  accounts: ["Home", "Sales", "Customers", "Goods returns", "Money Manager", "Payment modes", "Change password", "Forgot password", "Help", "What customers see"],
 };
 const ROLE_PANEL: Record<Role, string> = { super: "Super Admin", staff: "Staff", accounts: "Accounts" };
 
@@ -1519,7 +1543,7 @@ const password = (role: Role) =>
       { say: "Tap Change password. Next time you sign in, use the new one.", at: "save", tap: true, then: (s) => ({ ...s, open: false, toast: "Password changed" }) },
       role === "super"
         ? { say: "You can also change it in Settings, under Your login.", at: "nav-Settings", then: (s) => ({ ...s, toast: null }) }
-        : { say: "Forgot your password? Ask the Super Admin to set a new one for you in Team logins.", ms: 3000, then: (s) => ({ ...s, toast: null }) },
+        : { say: "Forgot your password? Tap Forgot password? on the sign-in page, or ask the Super Admin.", ms: 3000, then: (s) => ({ ...s, toast: null }) },
     ],
   });
 
@@ -1627,6 +1651,7 @@ const BY_SLUG: Record<string, AnyDemo> = {
   online,
   codes,
   team,
+  forgot: forgotDemo,
   history,
   settings,
   products,

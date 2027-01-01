@@ -10,7 +10,8 @@ Parts:
   reset     Forgot password and email links: the email (sender, text only, one link on SITE_URL),
             no account enumeration, hashed single-use links, what a reset does (password, sessions,
             locks, audit, "password changed" email, device cookie), expiry, newest link wins,
-            password changes end links, rate limits, the public daily cap and the cron clean-up.
+            password changes end links, rate limits, the public daily cap and the cron clean-up;
+            scripts/resend-last-link.mjs (the live-check helper) against the local mailbox.
   invite    Super Admin invites and links: team.create with invite (no password, 72-hour link, the
             invite email, can't sign in before), the link's first-time answer, setting the password
             (invite_used_at synced, no password hash in sync, no "changed" email), team.sendLink
@@ -34,12 +35,14 @@ import json
 import os
 import re
 import ssl
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 
 import mailbox
-from lib import BASE, api, d1, dev_var, finish, ok, request_context, sync_playwright
+from lib import BASE, ROOT, api, d1, dev_var, finish, ok, request_context, sync_playwright
 
 PART = sys.argv[sys.argv.index("--part") + 1] if "--part" in sys.argv else "security"
 SUPER = "vkwatches8@gmail.com"
@@ -504,6 +507,23 @@ def reset(p):
     ok(tok4 and tok5 and tok4 != tok5, "two Forgot password requests send two different links")
     r4, r5 = link_check(anon, tok4), link_check(anon, tok5)
     ok(r4.status == 400 and r5.status == 200, f"the first link stops working, the newest works ({r4.status} {r5.status})")
+
+    # ---------- the live-check helper, against the local mailbox only ----------
+    env_file = os.path.join(tempfile.mkdtemp(prefix="vk-e2e-"), "test.env")
+    with open(env_file, "w", encoding="utf-8") as fh:
+        fh.write("RESEND_API_KEY=local-test-key\n")
+    script = os.path.join(ROOT, "scripts", "resend-last-link.mjs")
+    out = subprocess.run(["node", script, RESET, env_file, "--api", "http://127.0.0.1:9125"], cwd=ROOT,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    printed = re.search(r"^Link: (\S+)$", out.stdout, re.M)
+    ok(out.returncode == 0 and printed and printed.group(1) == LINK_PREFIX + tok5,
+       f"scripts/resend-last-link.mjs prints the newest mailed link ({out.returncode} {out.stdout.strip()[:200]})")
+    ok("Subject: VK Watches: set a new password" in out.stdout and "local-test-key" not in out.stdout + out.stderr,
+       "... with its subject, and never prints the key")
+    out = subprocess.run(["node", script, RESET, env_file, "--api", "https://evil.example"], cwd=ROOT,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    ok(out.returncode == 1 and "FAIL --api" in out.stdout, "... and refuses to send the key to any other address")
+    os.remove(env_file)
 
     # ---------- a password change ends open links ----------
     c, r = login(p, RESET, NEW_PW)

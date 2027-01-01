@@ -1,6 +1,6 @@
 /**
  * Plain-language help for every admin page, every Money Manager tab, the Help
- * page and changing your own password. Shown under each page title
+ * page, changing your own password and Forgot password. Shown under each page title
  * ("How this page works"), on the Help page and in the first-run guide.
  */
 import type { Role } from "@/lib/admin/db";
@@ -69,12 +69,18 @@ export const HELP: Record<string, PageHelpContent> = {
     steps: [
       "Tap Add login. Pick Staff or Accounts and type their name.",
       "Type their email or a login ID. This is what they type to sign in. An email address works best, for example ravi@gmail.com.",
-      "We make a password for you. Share the login and password with them in person or on WhatsApp.",
-      "They sign in straight away. They can change the password themselves from Change password in their menu.",
-      "Forgot password? Tap New password, then share the new one. Leave Log them out now on to sign them out of every device.",
+      "First sign-in, Type a password: we make a password for you. Share the login and password with them in person or on WhatsApp. They can sign in straight away.",
+      "First sign-in, Send an invite email (email logins only): we email them a link to choose their own password. The link works once, for 3 days.",
+      "Until they use the invite, their row shows Invite not used yet. No email arrived? Tap Resend invite, then tap again to confirm. Only the newest link works. Once they set a password, the row shows Invite used.",
+      "Forgot password? For an email login, tap Send reset link (tap again to confirm): they get a link to choose a new password, and the old one works until they do. Or tap New password to type one and share it. Leave Log them out now on to sign them out of every device.",
       "Tap Edit to rename, change the role, turn a login off (blocks them without deleting) or delete it.",
     ],
-    tips: ["Turning a login off, or changing its role, logs that person out at once."],
+    tips: [
+      "Turning a login off, or changing its role, logs that person out at once.",
+      "Turning a login off, changing its login ID or deleting it makes its email links stop working.",
+      "Logins without an email (a plain login ID) can't get emails: use Type a password and New password for them.",
+      "At most 80 emails go out a day, and 5 an hour to one login.",
+    ],
   },
   history: {
     title: "Login history",
@@ -285,8 +291,27 @@ export const HELP: Record<string, PageHelpContent> = {
       "Tap Change password. Use the new password next time you sign in.",
     ],
     tips: [
-      "Forgot your password? Staff and Accounts: ask the Super Admin to set a new one in Team logins.",
+      "Forgot your password? Tap Forgot password? on the sign-in page to get an email link. If you sign in with a login ID (no @), ask the Super Admin to set a new one in Team logins.",
       "Super Admin can also change it in Settings, under Your login.",
+    ],
+  },
+  forgot: {
+    title: "Forgot password",
+    summary: "Set a new password yourself with an email link, without signing in.",
+    steps: [
+      "On the sign-in page, tap Forgot password? under the Sign in button.",
+      "Type the email you sign in with and tap Send link.",
+      "If that email belongs to a VK Watches login, we email it a link. Check the spam folder too. The screen looks the same either way, so nobody can find out which emails have a login.",
+      "Open the email \"VK Watches: set a new password\" and tap the link. It works once, for 60 minutes.",
+      "Type a new password twice (at least 12 characters) and tap Save password.",
+      "Every phone or computer still signed in with the old password is logged out. Sign in again with the new password.",
+      "You also get an email saying your password was changed. If it wasn't you, do what that email says at once.",
+    ],
+    tips: [
+      "You sign in with a login ID, not an email? We can't email you: ask the Super Admin to set a new password in Team logins.",
+      "A link the Super Admin sends you (an invite or Send reset link) works the same way, for 3 days.",
+      "Asked for a link twice? Only the newest link works.",
+      "After 3 requests in an hour, wait an hour before asking again.",
     ],
   },
   help: {
@@ -314,7 +339,7 @@ export const MONEY_TAB_KEYS = ["money-records", "money-stats", "money-accounts",
 
 /** Order of sections on the Help page and chapters in the guide, per role. */
 export const HELP_ORDER: Record<Role, string[]> = {
-  super: ["home", "customers", "sales", "returns", "money", "payment-modes", "online", "codes", "team", "history", "settings", "products", "stock", "warehouses", "categories", "password", "help"],
-  staff: ["home", "products", "stock", "warehouses", "categories", "password", "help"],
-  accounts: ["home", "sales", "customers", "returns", "money", "payment-modes", "password", "help"],
+  super: ["home", "customers", "sales", "returns", "money", "payment-modes", "online", "codes", "team", "history", "settings", "products", "stock", "warehouses", "categories", "password", "forgot", "help"],
+  staff: ["home", "products", "stock", "warehouses", "categories", "password", "forgot", "help"],
+  accounts: ["home", "sales", "customers", "returns", "money", "payment-modes", "password", "forgot", "help"],
 };

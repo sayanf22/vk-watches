@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, KeyRound, LinkOff, LockKeyhole, Mail, MailCheck } from "lucide-react";
+import { ArrowRight, CircleHelp, Eye, EyeOff, KeyRound, LinkOff, LockKeyhole, Mail, MailCheck } from "lucide-react";
 import {
   checkLink,
   markSignedOut,
@@ -15,11 +15,16 @@ import {
 import { clearLinkToken, useLinkToken } from "@/lib/admin/link";
 import { PASSWORD_MIN } from "@/lib/admin/model";
 import { Wordmark } from "@/components/brand/Logo";
+// Only the Forgot password video: scripts.tsx holds every other walkthrough and stays out of this page.
+import { forgotDemo } from "@/components/demo/account";
+import { DemoPlayer } from "@/components/demo/DemoPlayer";
+import { HELP } from "./help";
 import { ADMIN_BASE } from "./nav";
 
 /**
  * /vk-admin: sign in, Forgot password, Check your email, and the screen an email link opens
  * (/vk-admin#set=<token>: Set a new password, or "This link doesn't work any more").
+ * The Forgot password screen has a "How it works" video with the steps from help.ts.
  */
 
 type Mode = "signin" | "forgot" | "sent";
@@ -239,6 +244,7 @@ function ForgotForm({ initial, onSent, onBack }: { initial: string; onSent: (ema
   const [email, setEmail] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [help, setHelp] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -255,42 +261,85 @@ function ForgotForm({ initial, onSent, onBack }: { initial: string; onSent: (ema
   }
 
   return (
-    <form onSubmit={submit} noValidate className="animate-rise">
-      <Icon>
-        <Mail className="size-5" aria-hidden />
-      </Icon>
-      <Title>Forgot password</Title>
-      <p className="mt-1.5 text-sm text-mist sm:text-base">
-        Enter the email you sign in with. We&apos;ll email you a link to set a new password.
-      </p>
-      <label htmlFor="forgot-email" className="mt-5 block text-sm font-semibold text-mist">Email you sign in with</label>
-      <input
-        id="forgot-email"
-        type="email"
-        inputMode="email"
-        value={email}
-        onChange={(e) => { setEmail(e.target.value); setError(null); }}
-        autoComplete="username"
-        autoCapitalize="none"
-        spellCheck={false}
-        autoFocus
-        className={INPUT}
-        placeholder="you@example.com"
-      />
-      <ErrorLine error={error} />
-      <button type="submit" disabled={busy} className={`${PRIMARY} mt-1`}>
-        {busy ? (
-          <Spinner label="Sending" />
-        ) : (
-          <>
-            Send link <ArrowRight className="size-5" aria-hidden />
-          </>
-        )}
-      </button>
-      <button type="button" onClick={onBack} className={`${SECONDARY} mt-3`}>
-        Back to sign in
-      </button>
-    </form>
+    <>
+      <form onSubmit={submit} noValidate className="animate-rise">
+        <Icon>
+          <Mail className="size-5" aria-hidden />
+        </Icon>
+        <Title>Forgot password</Title>
+        <p className="mt-1.5 text-sm text-mist sm:text-base">
+          Enter the email you sign in with. We&apos;ll email you a link to set a new password.
+        </p>
+        <label htmlFor="forgot-email" className="mt-5 block text-sm font-semibold text-mist">Email you sign in with</label>
+        <input
+          id="forgot-email"
+          type="email"
+          inputMode="email"
+          value={email}
+          onChange={(e) => { setEmail(e.target.value); setError(null); }}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          autoFocus
+          className={INPUT}
+          placeholder="you@example.com"
+        />
+        <ErrorLine error={error} />
+        <button type="submit" disabled={busy} className={`${PRIMARY} mt-1`}>
+          {busy ? (
+            <Spinner label="Sending" />
+          ) : (
+            <>
+              Send link <ArrowRight className="size-5" aria-hidden />
+            </>
+          )}
+        </button>
+        <button type="button" onClick={onBack} className={`${SECONDARY} mt-3`}>
+          Back to sign in
+        </button>
+        <button
+          type="button"
+          aria-expanded={help}
+          aria-controls="forgot-help"
+          onClick={() => setHelp(!help)}
+          className="mx-auto mt-4 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-sky hover:bg-ink-3"
+        >
+          <CircleHelp className="size-4" aria-hidden /> How it works
+        </button>
+      </form>
+      {help && <ForgotHelp />}
+    </>
+  );
+}
+
+/** Video and steps for Forgot password (same as on the Help page). */
+function ForgotHelp() {
+  const h = HELP.forgot;
+  return (
+    <section id="forgot-help" aria-label="How Forgot password works" className="animate-rise mt-5 border-t border-line-dark pt-5">
+      <p className="text-xs font-bold uppercase tracking-[0.14em] text-sky">How it works</p>
+      <h2 className="mt-1 text-lg font-extrabold">{h.title}</h2>
+      <p className="mt-1 text-sm text-mist">{h.summary}</p>
+      <DemoPlayer demo={forgotDemo} autoplay={false} className="mt-4" />
+      <ol className="mt-4 flex flex-col gap-2">
+        {h.steps.map((s, i) => (
+          <li key={s} className="flex gap-3 rounded-2xl bg-ink p-3 text-sm text-paper">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-ink-3 text-xs font-extrabold text-sky">{i + 1}</span>
+            <span className="min-w-0">{s}</span>
+          </li>
+        ))}
+      </ol>
+      {h.tips && (
+        <ul className="mt-3 flex flex-col gap-1.5 text-sm text-mist">
+          {h.tips.map((tip) => (
+            <li key={tip} className="flex gap-2">
+              <span className="mt-2 size-1.5 shrink-0 rounded-full bg-sky" aria-hidden />
+              <span className="min-w-0">{tip}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
