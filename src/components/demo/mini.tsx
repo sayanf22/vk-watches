@@ -423,7 +423,7 @@ export function MiniCatalogue({
             </div>
             <div className="mt-1.5 flex gap-1">
               {CUSTOMER_TABS.map(([c, n]) => (
-                <span key={c} data-demo={`cat-${c}`} className={`rounded-full border px-2 py-[3px] text-[7px] font-bold ${tab === c ? "border-paper bg-paper text-ink" : "border-line-dark bg-ink-2"}`}>
+                <span key={c} data-demo={`cat-${c}`} className={`rounded-full border px-2 py-[3px] text-[7px] font-bold ${tab === c ? "border-royal bg-royal text-white" : "border-line-dark bg-ink-2"}`}>
                   {c} <span className="text-[6px] text-slate">{n}</span>
                 </span>
               ))}

@@ -1,0 +1,442 @@
+/*
+ * Customer side (access page and catalogue): near-black with a deep blue light,
+ * royal blue actions. The admin panels keep the solid palette in globals.css.
+ */
+
+html:has(.vk-customer) {
+  --color-ink: #000000;
+  --color-ink-2: #070a12;
+  --color-ink-3: #0f1424;
+  --color-line-dark: #1a2136;
+  --color-slate: #7f8aa0;
+  background: #000;
+}
+
+/* Component classes sit in Tailwind's components layer, so utilities can still override them. */
+@layer components {
+
+/* Page background: pure black with soft blue light. Fixed, so it never repaints while scrolling. */
+.vk-page { position: relative; isolation: isolate; }
+.vk-page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(70vw 55vh at 96% 12%, rgb(36 86 224 / 0.2), transparent 70%),
+    radial-gradient(60vw 55vh at -12% 52%, rgb(23 48 140 / 0.24), transparent 70%),
+    radial-gradient(80vw 60vh at 68% 112%, rgb(36 86 224 / 0.16), transparent 70%),
+    #000;
+}
+
+/* ───────────── Buttons ───────────── */
+.btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border-radius: 999px;
+  font-weight: 800;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 300ms ease,
+    border-color 220ms ease,
+    background-color 220ms ease,
+    color 220ms ease;
+}
+.btn:active { transform: scale(0.95); transition-duration: 90ms; }
+.btn:disabled { cursor: wait; opacity: 0.65; }
+
+.btn-primary {
+  color: #fff;
+  background: linear-gradient(180deg, #3d72f6 0%, #2456e0 48%, #183fb8 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    inset 0 0 0 1px rgb(140 172 255 / 0.22),
+    0 14px 34px -14px rgb(36 86 224 / 0.95);
+}
+/* A band of light crosses the button on hover. */
+.btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 32%, rgb(255 255 255 / 0.26) 50%, transparent 68%);
+  transform: translateX(-110%);
+}
+@media (hover: hover) {
+  .btn-primary:hover:not(:active) {
+    transform: translateY(-2px);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.34),
+      inset 0 0 0 1px rgb(170 196 255 / 0.4),
+      0 20px 46px -14px rgb(61 114 246 / 1);
+  }
+  .btn-primary:hover::after { transform: translateX(110%); transition: transform 750ms cubic-bezier(0.3, 0.6, 0.3, 1); }
+}
+
+.btn-ghost {
+  color: var(--color-paper);
+  background: linear-gradient(180deg, rgb(126 158 235 / 0.12), rgb(126 158 235 / 0.04));
+  box-shadow: inset 0 0 0 1px rgb(146 172 232 / 0.22), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+@media (hover: hover) {
+  .btn-ghost:hover {
+    background: linear-gradient(180deg, rgb(61 114 246 / 0.3), rgb(36 86 224 / 0.12));
+    box-shadow: inset 0 0 0 1px rgb(107 151 247 / 0.7), 0 12px 30px -16px rgb(36 86 224 / 0.9);
+  }
+}
+
+.btn-light {
+  color: #05070d;
+  background: linear-gradient(180deg, #ffffff, #dfe5f2);
+  box-shadow: inset 0 1px 0 #fff, 0 14px 34px -18px rgb(200 214 255 / 0.9);
+}
+@media (hover: hover) {
+  .btn-light:hover:not(:active) { transform: translateY(-2px); }
+}
+
+/* Arrow in a circle: on hover it leaves to the right and a new one arrives from the left. */
+.arrow-chip { display: grid; place-items: center; overflow: hidden; border-radius: 999px; }
+.arrow-chip > * { grid-area: 1 / 1; transition: transform 420ms cubic-bezier(0.7, 0, 0.2, 1); }
+.arrow-chip > :last-child { transform: translateX(-220%); }
+@media (hover: hover) {
+  .group:hover .arrow-chip > :first-child { transform: translateX(220%); }
+  .group:hover .arrow-chip > :last-child { transform: none; }
+}
+
+/* ───────────── Fields ───────────── */
+.field {
+  background: rgb(8 12 22 / 0.9);
+  box-shadow: inset 0 0 0 1px rgb(146 172 232 / 0.18), inset 0 2px 8px rgb(0 0 0 / 0.5);
+  transition: box-shadow 260ms ease, background-color 260ms ease;
+}
+.field:hover { box-shadow: inset 0 0 0 1px rgb(146 172 232 / 0.34), inset 0 2px 8px rgb(0 0 0 / 0.5); }
+.field:focus,
+.field:focus-within {
+  outline: none;
+  background: #0a1020;
+  box-shadow: inset 0 0 0 1px #3d72f6, 0 0 0 4px rgb(61 114 246 / 0.2), 0 14px 34px -20px rgb(61 114 246 / 0.9);
+}
+
+/* ───────────── Segmented control (categories): the blue pill slides to the chosen one ───────────── */
+.seg {
+  position: relative;
+  display: inline-flex;
+  gap: 0.15rem;
+  padding: 0.3rem;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #0b1020, #060912);
+  box-shadow: inset 0 0 0 1px rgb(146 172 232 / 0.16), 0 18px 40px -28px rgb(0 0 0 / 1);
+}
+.seg-thumb {
+  position: absolute;
+  top: 0.3rem;
+  bottom: 0.3rem;
+  left: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #3d72f6, #1c47c4);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 10px 26px -10px rgb(61 114 246 / 1);
+}
+.seg-thumb[data-ready="true"] {
+  transition: transform 520ms cubic-bezier(0.3, 1.3, 0.45, 1), width 520ms cubic-bezier(0.3, 1.3, 0.45, 1);
+}
+.seg-item {
+  position: relative;
+  z-index: 1;
+  border-radius: 999px;
+  color: var(--color-mist);
+  transition: color 260ms ease, background-color 220ms ease, transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.seg-item:active { transform: scale(0.92); transition-duration: 90ms; }
+.seg-item[aria-pressed="true"] { color: #fff; }
+@media (hover: hover) {
+  .seg-item[aria-pressed="false"]:hover { color: #fff; background: rgb(126 158 235 / 0.12); }
+}
+
+/* ───────────── Switch ───────────── */
+.sw {
+  position: relative;
+  display: inline-block;
+  width: 2.75rem;
+  height: 1.6rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: #1a2238;
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.7);
+  transition: background-color 300ms ease;
+}
+.sw::after {
+  content: "";
+  position: absolute;
+  top: 0.2rem;
+  left: 0.2rem;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-radius: 999px;
+  background: #c9d1e4;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.5);
+  transition: transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1), width 200ms ease, background-color 200ms ease;
+}
+[role="switch"]:active .sw::after { width: 1.5rem; }
+[role="switch"][aria-checked="true"] .sw { background: linear-gradient(90deg, #1c47c4, #3d72f6); }
+[role="switch"][aria-checked="true"] .sw::after { transform: translateX(1.15rem); background: #fff; }
+[role="switch"][aria-checked="true"]:active .sw::after { transform: translateX(0.85rem); }
+
+/* ───────────── Drop-down menu ───────────── */
+.menu {
+  transform-origin: top right;
+  animation: menu-in 260ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  background: rgb(9 13 25 / 0.97);
+  backdrop-filter: blur(18px);
+  box-shadow: inset 0 0 0 1px rgb(146 172 232 / 0.18), 0 30px 70px -18px rgb(0 0 0 / 0.95), 0 10px 40px -20px rgb(36 86 224 / 0.8);
+}
+@keyframes menu-in { from { opacity: 0; transform: translateY(-8px) scale(0.94); } to { opacity: 1; transform: none; } }
+.menu-item { transition: background-color 180ms ease, padding 260ms cubic-bezier(0.2, 0.8, 0.2, 1); animation: rise 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@media (hover: hover) {
+  .menu-item:hover { background: rgb(61 114 246 / 0.18); padding-left: 1.25rem; }
+}
+.menu-item:focus-visible { background: rgb(61 114 246 / 0.22); }
+
+/* A number or icon that just changed pops once. */
+.bump { animation: bump 420ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes bump { 0% { transform: scale(0.4); } 100% { transform: scale(1); } }
+
+/* ───────────── Cards and brand tiles ───────────── */
+.card {
+  background: linear-gradient(180deg, #0a0f1e 0%, #05070e 100%);
+  box-shadow: inset 0 0 0 1px rgb(146 172 232 / 0.13);
+  transition: transform 460ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 460ms ease;
+}
+.card[data-in-list="true"] { box-shadow: inset 0 0 0 1.5px #3d72f6, 0 20px 50px -30px rgb(61 114 246 / 0.9); }
+@media (hover: hover) {
+  .card:hover {
+    transform: translateY(-6px);
+    box-shadow: inset 0 0 0 1px rgb(107 151 247 / 0.6), 0 34px 60px -30px rgb(36 86 224 / 0.85);
+  }
+}
+.card:has(> button:first-child:active) { transform: scale(0.98); }
+
+.tile {
+  background: #070a12;
+  box-shadow: inset 0 0 0 1px rgb(146 172 232 / 0.13);
+  transition: transform 460ms cubic-bezier(0.34, 1.4, 0.5, 1), box-shadow 360ms ease;
+}
+@media (hover: hover) {
+  .group:hover > .tile { transform: translateY(-5px); box-shadow: 0 26px 46px -28px rgb(36 86 224 / 0.9); }
+}
+.group:active > .tile { transform: scale(0.96); }
+.group[aria-pressed="true"] > .tile { box-shadow: 0 0 0 2px #3d72f6, 0 22px 50px -24px rgb(61 114 246 / 1); }
+/* The ring sits above the photo. */
+.tile::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(146 172 232 / 0.16); pointer-events: none; }
+
+/* Small line before a section's label; it draws in as the heading arrives. */
+.kicker { display: flex; align-items: center; gap: 0.75rem; }
+.kicker::before { content: ""; width: 2.25rem; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, #3d72f6); }
+
+/* ───────────── Hero ───────────── */
+/*
+ * A slide change pushes the whole scene sideways. The blue "next" panel on the right thins to a
+ * line as it leaves and a new one opens; the text trails behind the photo.
+ */
+.hero {
+  --push: cubic-bezier(0.76, 0, 0.18, 1);
+  --peek: 3.25rem;
+  --media-h: 19rem;
+}
+@media (min-width: 640px) { .hero { --peek: 6rem; --media-h: 27rem; } }
+@media (min-width: 1024px) { .hero { --peek: clamp(9rem, 15vw, 24rem); } }
+
+.hero-stack { display: grid; overflow: hidden; touch-action: pan-y; }
+@media (min-width: 1024px) {
+  .hero-stack { height: clamp(34rem, calc(100svh - 4.5rem), 70rem); grid-template-rows: 100%; }
+}
+.hero-scene {
+  grid-area: 1 / 1;
+  position: relative;
+  min-width: 0;
+  translate: var(--drag, 0px) 0;
+  transition: translate 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+.hero-scene[data-dragging="true"] { transition: none; }
+.hero-scene[data-state="hidden"] { visibility: hidden; }
+.hero-scene[data-state="in-next"] { z-index: 2; animation: scene-in-next 1000ms var(--push) both; }
+.hero-scene[data-state="in-prev"] { z-index: 2; animation: scene-in-prev 1000ms var(--push) both; }
+.hero-scene[data-state="out-next"] { z-index: 1; animation: scene-out-next 1000ms var(--push) both; }
+.hero-scene[data-state="out-prev"] { z-index: 1; animation: scene-out-prev 1000ms var(--push) both; }
+@keyframes scene-in-next { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes scene-in-prev { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes scene-out-next { from { transform: none; visibility: visible; } to { transform: translateX(-100%); visibility: hidden; } }
+@keyframes scene-out-prev { from { transform: none; visibility: visible; } to { transform: translateX(100%); visibility: hidden; } }
+
+.hero-scene[data-state="in-next"] .hero-copy { animation: copy-in-next 1200ms var(--push) both; }
+.hero-scene[data-state="in-prev"] .hero-copy { animation: copy-in-prev 1200ms var(--push) both; }
+.hero-scene[data-state="out-next"] .hero-copy { animation: copy-out-next 1000ms var(--push) both; }
+.hero-scene[data-state="out-prev"] .hero-copy { animation: copy-out-prev 1000ms var(--push) both; }
+@keyframes copy-in-next { from { transform: translateX(45%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes copy-in-prev { from { transform: translateX(-45%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes copy-out-next { from { transform: none; opacity: 1; } to { transform: translateX(-30%); opacity: 0; } }
+@keyframes copy-out-prev { from { transform: none; opacity: 1; } to { transform: translateX(30%); opacity: 0; } }
+
+.hero-scene[data-state="in-next"] .hero-media { animation: media-in-next 1000ms var(--push) both; }
+.hero-scene[data-state="in-prev"] .hero-media { animation: media-in-prev 1000ms var(--push) both; }
+@keyframes media-in-next { from { transform: translateX(-22%) scale(1.14); } to { transform: none; } }
+@keyframes media-in-prev { from { transform: translateX(22%) scale(1.14); } to { transform: none; } }
+
+.hero-scene[data-state^="out"] .hero-peek { animation: peek-thin 900ms var(--push) both; }
+.hero-scene[data-state^="in"] .hero-peek { animation: peek-open 760ms 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes peek-thin { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 97%); } }
+@keyframes peek-open { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0 0 0 0); } }
+
+.hero-scene[data-state^="in"] .hero-line { animation: hero-line 900ms 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.hero-scene[data-state^="in"] .hero-line-2 { animation-delay: 470ms; }
+.hero-scene[data-state="idle"] .hero-line { animation: hero-line 900ms 150ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.hero-scene[data-state="idle"] .hero-line-2 { animation-delay: 240ms; }
+@keyframes hero-line { from { transform: translateY(108%); } to { transform: none; } }
+
+/* Photos melt into the black around them. */
+.hero-photo {
+  -webkit-mask-image: radial-gradient(ellipse 52% 58% at 48% 50%, #000 52%, transparent 100%);
+  mask-image: radial-gradient(ellipse 52% 58% at 48% 50%, #000 52%, transparent 100%);
+}
+.hero-drift { animation: hero-drift 7.5s cubic-bezier(0.2, 0.6, 0.3, 1) both; }
+@keyframes hero-drift { from { transform: scale(1.1); } to { transform: scale(1); } }
+.hero-light {
+  mix-blend-mode: screen;
+  background: radial-gradient(45% 40% at 32% 78%, rgb(36 86 224 / 0.28), transparent 70%);
+}
+
+/* The next watch, peeking in from the right like a dial. */
+.peek-bg { background: linear-gradient(165deg, #3d72f6 0%, #1c47c4 38%, #0a1c5e 100%); }
+.peek-dial { transition: transform 600ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (hover: hover) {
+  .hero-peek:hover .peek-dial { transform: translateX(-9%) scale(1.04) rotate(-8deg); }
+}
+
+/* Drag ring that follows the mouse over the slide and stretches while dragging. */
+.hero-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -1.375rem 0 0 -1.375rem;
+  border: 1.5px solid rgb(255 255 255 / 0.85);
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease, width 240ms cubic-bezier(0.2, 0.8, 0.2, 1), margin 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .hero-drag { cursor: none; }
+}
+
+/* Dots: the active one is a ring that fills over the slide time. */
+.hero-ring { stroke-dasharray: 100; animation: hero-ring linear both; }
+@keyframes hero-ring { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+
+/* Arrows: the chevron jumps in its direction when pressed. */
+.nudge { transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.group\/nav:active .nudge-left { transform: translateX(-6px); transition-duration: 80ms; }
+.group\/nav:active .nudge-right { transform: translateX(6px); transition-duration: 80ms; }
+
+/* ───────────── Product window ───────────── */
+.stage-bg {
+  background:
+    radial-gradient(95% 42% at 50% 24%, rgb(61 114 246 / 0.9), rgb(28 71 196 / 0.55) 48%, transparent 78%),
+    linear-gradient(170deg, #0d2672 0%, #06123e 40%, #01030c 100%);
+}
+@media (min-width: 1024px) {
+  .stage-bg {
+    background:
+      radial-gradient(46% 62% at 30% 48%, rgb(61 114 246 / 0.92), rgb(28 71 196 / 0.6) 45%, transparent 76%),
+      linear-gradient(160deg, #0e2a7c 0%, #071648 45%, #01030d 100%);
+  }
+}
+.panel-bg { background: linear-gradient(180deg, #080c17 0%, #030409 100%); }
+
+/* ───────────── Dialogs that slide in and out ───────────── */
+.cx-sheet,
+.cx-drawer,
+.cx-modal {
+  transition:
+    translate 420ms cubic-bezier(0.22, 0.9, 0.24, 1),
+    scale 420ms cubic-bezier(0.22, 0.9, 0.24, 1),
+    opacity 300ms ease,
+    overlay 420ms allow-discrete,
+    display 420ms allow-discrete;
+}
+.cx-sheet::backdrop,
+.cx-drawer::backdrop,
+.cx-modal::backdrop {
+  background: rgb(0 2 10 / 0);
+  transition: background-color 420ms ease, overlay 420ms allow-discrete, display 420ms allow-discrete;
+}
+.cx-sheet[open]::backdrop,
+.cx-drawer[open]::backdrop,
+.cx-modal[open]::backdrop { background: rgb(0 2 10 / 0.76); }
+
+.cx-sheet { translate: 0 100%; }
+.cx-drawer { translate: 0 100%; }
+.cx-modal { translate: 0 100%; }
+.cx-sheet[open], .cx-drawer[open], .cx-modal[open] { translate: 0 0; }
+@media (min-width: 640px) {
+  .cx-drawer { translate: 100% 0; }
+  .cx-modal { translate: 0 28px; scale: 0.96; opacity: 0; }
+  .cx-modal[open] { translate: 0 0; scale: 1; opacity: 1; }
+}
+@starting-style {
+  .cx-sheet[open], .cx-drawer[open], .cx-modal[open] { translate: 0 100%; }
+  .cx-sheet[open]::backdrop, .cx-drawer[open]::backdrop, .cx-modal[open]::backdrop { background: rgb(0 2 10 / 0); }
+}
+@media (min-width: 640px) {
+  @starting-style {
+    .cx-drawer[open] { translate: 100% 0; }
+    .cx-modal[open] { translate: 0 28px; scale: 0.96; opacity: 0; }
+  }
+}
+
+/* ───────────── Access page ───────────── */
+.gate-rise { animation: rise 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.gate-panel { animation: gate-panel 1100ms cubic-bezier(0.7, 0, 0.2, 1) both; }
+@keyframes gate-panel { from { transform: translateX(12%); opacity: 0; } to { transform: none; opacity: 1; } }
+.gate-photo { animation: hero-drift 9s cubic-bezier(0.2, 0.6, 0.3, 1) both; }
+.gate-card {
+  background: linear-gradient(180deg, rgb(12 18 34 / 0.92), rgb(5 7 14 / 0.94));
+  box-shadow: inset 0 0 0 1px rgb(146 172 232 / 0.16), 0 40px 90px -40px rgb(36 86 224 / 0.6);
+}
+
+/* Sections and cards rise into view while scrolling (browsers without scroll timelines show them at once).
+   `translate` leaves `transform` free for the hover lift. */
+@supports (animation-timeline: view()) {
+  .reveal {
+    animation: reveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 38%;
+  }
+}
+@keyframes reveal { from { opacity: 0; translate: 0 34px; } to { opacity: 1; translate: 0 0; } }
+
+}
+
+/* Unlayered, so it beats the global focus ring offset. */
+.menu-item:focus-visible { outline-offset: -2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-scene[data-state], .hero-scene[data-state] .hero-copy, .hero-scene[data-state] .hero-media,
+  .hero-scene[data-state] .hero-peek, .hero-scene[data-state] .hero-line, .hero-drift, .reveal,
+  .gate-rise, .gate-panel, .gate-photo, .menu, .menu-item, .bump { animation: none; }
+  .hero-scene[data-state^="out"] { visibility: hidden; }
+  .btn, .seg-thumb[data-ready="true"], .sw::after, .card, .tile, .cx-sheet, .cx-drawer, .cx-modal,
+  .cx-sheet::backdrop, .cx-drawer::backdrop, .cx-modal::backdrop, .hero-scene, .arrow-chip > * { transition: none; }
+  .btn-primary::after { display: none; }
+}

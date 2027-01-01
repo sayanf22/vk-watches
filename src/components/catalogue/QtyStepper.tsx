@@ -20,13 +20,13 @@ export function QtyStepper({
   const btn = size === "sm" ? "size-9" : "size-11";
   const box = size === "sm" ? "h-9 w-12 text-sm" : "h-11 w-16 text-base";
   return (
-    <div className="inline-flex items-center gap-1 rounded-full border border-line-dark bg-ink p-1" role="group" aria-label={label}>
+    <div className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] p-1 ring-1 ring-white/[0.1]" role="group" aria-label={label}>
       <button
         type="button"
         aria-label="One less"
         disabled={value === null}
         onClick={() => onChange(value && value > 1 ? value - 1 : null)}
-        className={`flex ${btn} items-center justify-center rounded-full text-paper transition-colors hover:bg-ink-3 disabled:opacity-30`}
+        className={`flex ${btn} items-center justify-center rounded-full text-white transition-[background-color,scale] duration-200 hover:bg-white/10 active:scale-85 disabled:opacity-30`}
       >
         <Minus className="size-4" aria-hidden />
       </button>
@@ -45,7 +45,7 @@ export function QtyStepper({
         type="button"
         aria-label="One more"
         onClick={() => onChange(Math.min(MAX_QTY, (value ?? 0) + 1))}
-        className={`flex ${btn} items-center justify-center rounded-full bg-ink-3 text-paper transition-colors hover:bg-line-dark`}
+        className={`flex ${btn} items-center justify-center rounded-full bg-gradient-to-b from-[#3d72f6] to-[#1c47c4] text-white shadow-[0_8px_20px_-10px_rgba(61,114,246,1)] transition-[scale,filter] duration-200 hover:brightness-110 active:scale-85`}
       >
         <Plus className="size-4" aria-hidden />
       </button>

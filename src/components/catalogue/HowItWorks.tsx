@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Clock, KeyRound, ListPlus, MessageCircle, Search, ShieldCheck, UserCheck, X, type LucideIcon } from "lucide-react";
 import { DemoPlayer } from "@/components/demo/DemoPlayer";
 import { customerDemo } from "@/components/demo/scripts";
@@ -103,6 +103,9 @@ export function HelpSteps({ steps, tone = "dark" }: { steps: HelpStep[]; tone?: 
 
 export function HowItWorksDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // The content stays on screen until the window has animated away.
+  const [shown, setShown] = useState(open);
+  if (open && !shown) setShown(true);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -114,17 +117,20 @@ export function HowItWorksDialog({ open, onClose }: { open: boolean; onClose: ()
       ref={ref}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
+      onTransitionEnd={(e) => {
+        if (e.target === ref.current && !open) setShown(false);
+      }}
       aria-label="How it works"
-      className="admin-dialog vk-customer m-0 mt-auto max-h-[94dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] border border-line-dark bg-ink-2 p-0 text-paper backdrop:bg-black/75 sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-2xl sm:rounded-[1.75rem]"
+      className="cx-modal vk-customer m-0 mt-auto max-h-[94dvh] w-full max-w-none overflow-hidden rounded-t-[1.75rem] border border-white/10 bg-ink-2 p-0 text-paper sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-2xl sm:rounded-[1.75rem]"
     >
-      {open && (
+      {(open || shown) && (
         <div className="flex max-h-[94dvh] flex-col">
           <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-5 sm:px-6">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-royal-text">Guide</p>
               <h2 className="text-xl font-extrabold sm:text-2xl">How the catalogue works</h2>
             </div>
-            <button type="button" aria-label="Close" onClick={onClose} className="flex size-11 items-center justify-center rounded-full bg-ink-3">
+            <button type="button" aria-label="Close" onClick={onClose} className="btn btn-ghost size-11">
               <X className="size-5" aria-hidden />
             </button>
           </div>
@@ -136,7 +142,7 @@ export function HowItWorksDialog({ open, onClose }: { open: boolean; onClose: ()
             <HelpSteps steps={CUSTOMER_STEPS} />
           </div>
           <div className="border-t border-line-dark p-4">
-            <button type="button" onClick={onClose} className="h-13 w-full rounded-full bg-paper text-base font-bold text-ink">
+            <button type="button" onClick={onClose} className="btn btn-primary h-13 w-full text-base">
               Got it
             </button>
           </div>

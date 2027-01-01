@@ -1,8 +1,9 @@
 import { Suspense } from "react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { CatalogueApp, CatalogueLoading } from "@/components/catalogue/CatalogueApp";
 
 export const dynamic = "force-static";
+export const viewport: Viewport = { themeColor: "#000000" };
 
 export const metadata: Metadata = {
   title: "Collection · VK Watches",
