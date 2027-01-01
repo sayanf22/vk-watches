@@ -232,7 +232,7 @@ export function ProductDialog({
                         key={sp.id}
                         type="button"
                         onClick={() => onOpen(sp)}
-                        className="group overflow-hidden rounded-2xl border border-line-dark bg-ink-2 text-left transition-colors hover:border-mist/35"
+                        className="group overflow-hidden border border-line-dark bg-ink-2 text-left transition-colors hover:border-mist/35"
                       >
                         <span className="block overflow-hidden">
                           <ProductPhoto

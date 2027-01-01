@@ -1,0 +1,20 @@
+[
+ {
+  "file": "hero-1",
+  "source": "https://unsplash.com/photos/a-watch-sitting-on-a-rock-in-the-dark-Xvpiw0hp5Gs",
+  "alt": "A watch sitting on a rock in the dark",
+  "license": "Unsplash License"
+ },
+ {
+  "file": "hero-2",
+  "source": "https://unsplash.com/photos/round-black-tommy-hilfiger-chronograph-watch-on-black-surface-lLOZVSa7DGU",
+  "alt": "round black Tommy Hilfiger chronograph watch on black surface",
+  "license": "Unsplash License"
+ },
+ {
+  "file": "hero-3",
+  "source": "https://unsplash.com/photos/person-holding-watch-pointing-at-617-t77ZoM3-7Bo",
+  "alt": "person holding watch pointing at 6:17",
+  "license": "Unsplash License"
+ }
+]

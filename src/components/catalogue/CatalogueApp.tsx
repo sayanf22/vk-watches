@@ -25,9 +25,11 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { HowItWorksDialog } from "./HowItWorks";
 import { ListDrawer } from "./ListDrawer";
 import { ProductCard, ProductCardSkeleton } from "./ProductCard";
+import { HeroSlider, type HeroAction } from "./HeroSlider";
 import { ProductDialog } from "./ProductDialog";
 import { SessionTimer } from "./SessionTimer";
 
+const PREMIUM = "Premium Range";
 const HELP_SEEN = "vk.catalogue.help.seen";
 const HELP_EVT = "vk:catalogue-help";
 
@@ -66,6 +68,8 @@ export function CatalogueApp() {
   };
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const sheetRef = useRef<HTMLDialogElement>(null);
+  const brandsRef = useRef<HTMLElement>(null);
+  const gridRef = useRef<HTMLElement>(null);
 
   const owner = session ? customerSessionId() : admin ? `admin-${admin.sessionId}` : null;
   // Customers' lists are saved on the server per mobile number; the admin preview keeps its list in this browser.
@@ -167,6 +171,16 @@ export function CatalogueApp() {
   const catCount = (c: string | null) =>
     catalogue?.products.filter((p) => (!brand || p.brand === brand) && (!c || p.categories.includes(c))).length ?? 0;
 
+  const scrollTo = (el: HTMLElement | null) => el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  const pickBrand = (name: string | null) => {
+    setFilters({ ...filters, brands: name ? [name] : [] });
+    if (name) requestAnimationFrame(() => scrollTo(gridRef.current));
+  };
+  const heroAction = (a: HeroAction) => {
+    if (a === "premium") setFilters({ ...filters, category: PREMIUM });
+    scrollTo(a === "brands" ? brandsRef.current ?? gridRef.current : gridRef.current);
+  };
+
   const hasSheetFilters = filters.hideSoldOut || filters.sort !== "new";
   const anyFilter = filters.brands.length > 0 || filters.category !== null || filters.q.trim() !== "" || filters.hideSoldOut;
   const listCount = list.items.filter((i) => catalogue?.products.some((p) => p.id === i.productId)).length;
@@ -187,10 +201,13 @@ export function CatalogueApp() {
         </div>
       )}
 
-      <header className="sticky top-0 z-30 border-b border-line-dark bg-ink/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 bg-ink/85 backdrop-blur-xl">
         <div className="shell flex h-14 items-center justify-between gap-2 sm:h-[4.5rem]">
-          <Monogram className="w-10 sm:hidden" />
-          <Wordmark className="hidden w-44 sm:block" />
+          <div className="flex min-w-0 items-center gap-5">
+            <Monogram className="w-10 sm:hidden" />
+            <Wordmark className="hidden w-44 sm:block" />
+            <span className="hidden truncate border-l border-line-dark pl-5 text-sm font-semibold text-mist lg:block">Welcome, {viewer}</span>
+          </div>
           <div className="flex items-center gap-1.5 sm:gap-2">
             {session && <SessionTimer expiresAt={expiresAt ?? session.expiresAt} onExpire={expire} />}
             <button
@@ -230,29 +247,22 @@ export function CatalogueApp() {
         </div>
       </header>
 
-      <main className={`shell flex-1 pt-4 sm:pt-8 ${listCount ? "pb-24" : "pb-10"}`}>
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
-          <div>
-            <p className="text-xs font-semibold text-mist sm:text-sm">Welcome, {viewer}</p>
-            <h1 className="mt-0.5 font-display text-[1.35rem] leading-tight text-paper sm:mt-1 sm:text-4xl lg:text-[2.5rem]">{brand ?? "The collection"}</h1>
-          </div>
-          <p className="text-xs font-semibold text-mist sm:text-sm" aria-live="polite">
-            {catalogue ? `${shown.length} ${shown.length === 1 ? "watch" : "watches"}${filters.category ? ` · ${filters.category}` : ""}` : loadError ? "" : "Loading…"}
-          </p>
-        </div>
+      <h1 className="sr-only">VK Watches catalogue</h1>
+      <HeroSlider onAction={heroAction} premiumAvailable={catCount(PREMIUM) > 0} />
 
+      <main className={`shell flex-1 ${listCount ? "pb-28" : "pb-14"}`}>
         {/* Shop by brand */}
-        {catalogue && (
-          <section aria-label="Shop by brand" className="mt-4 sm:mt-6">
-            <h2 className="mb-2 text-[0.68rem] font-bold uppercase tracking-[0.16em] text-slate sm:mb-3 sm:text-xs">Shop by brand</h2>
-            <div className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-8 sm:px-8 lg:mx-0 lg:px-0">
-              <ul className="flex w-max snap-x gap-2 sm:gap-3 lg:w-full lg:gap-4">
-                <BrandTile active={!brand} onClick={() => setFilters({ ...filters, brands: [] })} label="All brands" sub={`${catalogue.products.length} watches`} icon />
+        {catalogue && brandTiles.length > 0 && (
+          <section ref={brandsRef} aria-labelledby="brands-title" className="scroll-mt-24 pt-14 sm:pt-20 lg:pt-24">
+            <SectionHead id="brands-title" kicker="Shop by brand" title="Brands" note={`${brandTiles.length} ${brandTiles.length === 1 ? "brand" : "brands"}`} />
+            <div className="-mx-5 mt-5 overflow-x-auto px-5 pb-2 [scrollbar-width:none] sm:-mx-8 sm:mt-7 sm:px-8 lg:mx-0 lg:overflow-visible lg:px-0">
+              <ul className="flex w-max snap-x snap-mandatory gap-3 sm:gap-4 lg:grid lg:w-full lg:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] lg:gap-5">
+                <BrandTile active={!brand} onClick={() => pickBrand(null)} label="All brands" sub={`${catalogue.products.length} watches`} />
                 {brandTiles.map((b) => (
                   <BrandTile
                     key={b.name}
                     active={brand === b.name}
-                    onClick={() => setFilters({ ...filters, brands: brand === b.name ? [] : [b.name] })}
+                    onClick={() => pickBrand(brand === b.name ? null : b.name)}
                     label={b.name}
                     sub={`${b.count} ${b.count === 1 ? "watch" : "watches"}`}
                     cover={b.cover}
@@ -263,10 +273,18 @@ export function CatalogueApp() {
           </section>
         )}
 
+        <section ref={gridRef} aria-labelledby="grid-title" className="scroll-mt-20 pt-14 sm:pt-20 lg:pt-24">
+          <SectionHead
+            id="grid-title"
+            kicker={brand ? "Brand" : filters.category ?? "All watches"}
+            title={brand ?? "The collection"}
+            note={catalogue ? `${shown.length} ${shown.length === 1 ? "watch" : "watches"}` : loadError ? "" : "Loading…"}
+          />
+
         {/* Categories */}
         {catalogue && (
-          <nav aria-label="Categories" className="-mx-4 mt-3 overflow-x-auto px-4 [scrollbar-width:none] sm:-mx-8 sm:mt-5 sm:px-8 lg:mx-0 lg:px-0">
-            <ul className="flex w-max gap-1.5 sm:gap-2">
+          <nav aria-label="Categories" className="-mx-5 mt-5 overflow-x-auto px-5 [scrollbar-width:none] sm:-mx-8 sm:mt-7 sm:px-8 lg:mx-0 lg:px-0">
+            <ul className="flex w-max gap-1 rounded-full border border-line-dark bg-ink-2 p-1">
               {[null, ...catalogue.categories].map((c) => {
                 const active = filters.category === c;
                 return (
@@ -275,12 +293,12 @@ export function CatalogueApp() {
                       type="button"
                       onClick={() => setFilters({ ...filters, category: c })}
                       aria-pressed={active}
-                      className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[0.82rem] font-bold transition-colors sm:h-11 sm:gap-2 sm:px-5 sm:text-sm ${
-                        active ? "border-paper bg-paper text-ink" : "border-line-dark bg-ink-2 text-paper hover:border-mist/40"
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[0.84rem] font-bold transition-colors duration-300 sm:h-10 sm:gap-2 sm:px-5 sm:text-sm ${
+                        active ? "bg-paper text-ink" : "text-mist hover:text-paper"
                       }`}
                     >
                       {c ?? "All"}
-                      <span className="text-xs text-slate">{catCount(c)}</span>
+                      <span className={`text-xs ${active ? "text-slate" : "text-slate"}`}>{catCount(c)}</span>
                     </button>
                   </li>
                 );
@@ -351,7 +369,7 @@ export function CatalogueApp() {
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:mt-6 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5 xl:gap-5">
+        <div className="mt-5 grid grid-cols-2 gap-x-3 gap-y-6 sm:mt-7 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-9 lg:grid-cols-4 xl:grid-cols-5">
           {!catalogue && !loadError && Array.from({ length: 10 }).map((_, i) => <ProductCardSkeleton key={i} />)}
           {shown.map((p, i) => (
             <ProductCard key={p.id} product={p} inList={list.has(p.id)} onOpen={openProduct} onToggleList={toggleList} eager={i < 10} />
@@ -380,6 +398,7 @@ export function CatalogueApp() {
             )}
           </div>
         )}
+        </section>
       </main>
 
       <SiteFooter />
@@ -507,42 +526,56 @@ export function CatalogueLoading() {
   );
 }
 
+function SectionHead({ id, kicker, title, note }: { id: string; kicker: string; title: string; note?: string }) {
+  return (
+    <div className="reveal flex items-end justify-between gap-4 border-b border-line-dark pb-4 sm:pb-5">
+      <div className="min-w-0">
+        <p className="text-[0.68rem] font-bold uppercase tracking-[0.22em] text-sky sm:text-xs">{kicker}</p>
+        <h2 id={id} className="mt-2 break-words font-display text-[1.3rem] uppercase leading-tight text-paper min-[400px]:text-[1.45rem] sm:mt-3 sm:text-[2.2rem] lg:text-[2.6rem]">
+          {title}
+        </h2>
+      </div>
+      {note !== undefined && (
+        <p className="shrink-0 pb-1 text-xs font-semibold text-mist sm:text-sm" aria-live="polite">
+          {note}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function BrandTile({
   label,
   sub,
   cover,
-  icon,
   active,
   onClick,
 }: {
   label: string;
   sub: string;
   cover?: string;
-  icon?: boolean;
   active: boolean;
   onClick: () => void;
 }) {
   return (
-    <li className="snap-start lg:min-w-0 lg:flex-1">
-      <button
-        type="button"
-        onClick={onClick}
-        aria-pressed={active}
-        className={`group flex w-[8.25rem] items-center gap-2.5 rounded-2xl border p-1.5 pr-3 text-left transition-colors sm:w-48 sm:gap-3 sm:p-2 sm:pr-4 lg:w-full ${
-          active ? "border-sky bg-sky/10" : "border-line-dark bg-ink-2 hover:border-mist/40"
-        }`}
-      >
-        <span className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-ink-3 sm:size-14">
+    <li className="reveal w-[9.5rem] shrink-0 snap-start sm:w-[11.5rem] lg:w-auto">
+      <button type="button" onClick={onClick} aria-pressed={active} className="group block w-full text-left">
+        <span
+          className={`relative flex aspect-square items-center justify-center overflow-hidden border bg-ink-2 transition-colors duration-300 ${
+            active ? "border-sky" : "border-line-dark group-hover:border-mist/40"
+          }`}
+        >
           {cover ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={cover} alt="" className="size-full object-cover transition-transform duration-500 group-hover:scale-110" draggable={false} />
-          ) : icon ? (
-            <LayoutGrid className="size-5 text-mist" aria-hidden />
-          ) : null}
+            <img src={cover} alt="" className="size-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.06]" draggable={false} loading="lazy" />
+          ) : (
+            <LayoutGrid className={`size-8 transition-colors ${active ? "text-sky" : "text-slate group-hover:text-mist"}`} strokeWidth={1.75} aria-hidden />
+          )}
+          {active && <span className="absolute inset-x-0 bottom-0 h-1 bg-sky" aria-hidden />}
         </span>
-        <span className="min-w-0">
-          <span className={`block truncate text-[0.85rem] font-extrabold sm:text-base ${active ? "text-sky" : "text-paper"}`}>{label}</span>
-          <span className="block truncate text-[0.7rem] font-semibold text-mist sm:text-xs">{sub}</span>
+        <span className="mt-3 flex items-baseline justify-between gap-2">
+          <span className={`truncate text-[0.95rem] font-extrabold transition-colors sm:text-base ${active ? "text-sky" : "text-paper"}`}>{label}</span>
+          <span className="shrink-0 text-xs font-semibold text-slate">{sub}</span>
         </span>
       </button>
     </li>
