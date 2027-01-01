@@ -37,7 +37,7 @@
   ],
   // The site address used in email links (Forgot password). Links never use the request's Host header.
   // Change it to https://vkwatches.in when that domain is attached to this Worker.
-  "vars": { "SITE_URL": "https://vk-watches.vkwatches8.workers.dev" },
+  "vars": { "SITE_URL": "https://vkwatches.in" },
   // Ends 2-hour customer visits, posts due repeating money entries, and in the 20:00 UTC run cleans unused photos, spent sign-in counters and expired email links. Runs in UTC.
   "triggers": { "crons": ["*/15 * * * *"] },
   "preview_urls": false,

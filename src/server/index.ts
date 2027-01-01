@@ -25,6 +25,7 @@ import { publicRoutes } from "./routes/public";
 import { syncRoutes } from "./routes/sync";
 import { PAGES } from "./pages";
 import { getAdmin } from "./session";
+import { siteUrl } from "./email";
 import { friendlyDbError } from "./tx";
 
 type Route = (req: Request, env: Env, ctx: Ctx) => Promise<Response>;
@@ -91,7 +92,20 @@ function forNext(req: Request): Request {
   return copy;
 }
 
+/** www.<site> and *.workers.dev send visitors to SITE_URL (vkwatches.in), keeping the path. */
+function toCanonical(req: Request, env: Env): Response | null {
+  const site = siteUrl(env);
+  if (!site) return null;
+  const url = new URL(req.url);
+  const home = new URL(site);
+  if (url.host === home.host) return null;
+  if (url.hostname !== `www.${home.hostname}` && !url.hostname.endsWith(".workers.dev")) return null;
+  return withSecurityHeaders(Response.redirect(`${site}${url.pathname}${url.search}`, 308), { noStore: true });
+}
+
 export async function handleFetch(req: Request, env: Env, ctx: Ctx, next: NextHandler): Promise<Response> {
+  const moved = toCanonical(req, env);
+  if (moved) return moved;
   const path = new URL(req.url).pathname;
   if (path.startsWith("/api/")) {
     const res = await api(req, env, ctx, path);
