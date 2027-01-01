@@ -9,6 +9,11 @@
     shows "This link doesn't work any more".
   - Change password dialog: 11 characters -> "New password needs at least 12 characters.".
   - Who's online, Team tab: the Super Admin's own row shows "Signed in until" and no "+30 min".
+  - Team logins invites: Add login with "First sign-in: Send an invite email" (a login ID is refused)
+    -> toast "Invite sent to ..."; the row shows "Invite not used yet" and "Resend invite"; two taps
+    send a new invite and the first link stops working; the new link in another browser shows
+    "Welcome, {name}", the password is set and they sign in; after a reload the row shows
+    "Invite used"; "Send reset link" (two taps) -> toast and email. Screenshots at 1440 and 390.
 Emails go only to the in-process mailbox (mailbox.py, 127.0.0.1:9125): start the server with the
 email --var flags (e2e/README.md). Records console and page errors; all must be zero.
 Works on any local database: it resets the Super Admin to the first-login secret and removes its
@@ -285,6 +290,186 @@ def online(b):
     c.close()
 
 
+INVITEE = "e2e-lgui-invite@example.com"
+INVITEE_NAME = "E2E Lgui Invite"
+INVITE_PW = "E2e-Logins-Ui-Inv-3"
+
+
+def toast_locator(pg, text):
+    return pg.locator("[aria-live=polite] > div", has_text=text).first
+
+
+def toast_seen(pg, text, timeout=15000):
+    try:
+        toast_locator(pg, text).wait_for(timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
+def toast_gone(pg, text):
+    try:
+        toast_locator(pg, text).wait_for(state="detached", timeout=8000)
+    except Exception:
+        pass
+
+
+def link_status(anon, token):
+    for _ in range(3):
+        r = api(anon, "POST", "/api/auth/link", {"token": token})
+        if r.status == 429 and (r.json or {}).get("retryInSeconds") == 60:
+            time.sleep(62)
+            continue
+        return r.status
+    return r.status
+
+
+def submit_sign_in(pg, pw):
+    """Submits the filled-in sign-in form; waits out the local per-IP rate limit if needed."""
+    for attempt in range(3):
+        pg.fill("#admin-pw", pw)
+        pg.click("button[type=submit]")
+        try:
+            pg.wait_for_url("**/vk-admin/home", timeout=15000)
+            pg.wait_for_selector("h1", timeout=20000)
+            return True
+        except Exception:
+            alert = pg.locator("p[role=alert]")
+            msg = alert.text_content() if alert.count() else ""
+            if msg and "Too many" in msg and attempt < 2:
+                time.sleep(62)
+                continue
+            return False
+    return False
+
+
+def invites(p, b):
+    anon = request_context(p)
+    c = context(b, viewport={"width": 1440, "height": 900})
+    c.add_init_script(GUIDE_SEEN)
+    pg = c.new_page()
+    watch = Watch(pg)
+    if not ok(sign_in(pg, SUPER, INITIAL), "the Super Admin signs in to invite a login"):
+        c.close()
+        return
+    pg.goto(BASE + "/vk-admin/team", wait_until="load")
+    pg.locator("h1", has_text="Team logins").wait_for(timeout=20000)
+
+    # ---------- Add login with an invite ----------
+    pg.get_by_role("button", name="Add login").first.click()
+    dlg = pg.locator("dialog[open]").last
+    dlg.locator("button[aria-pressed]", has_text="Staff").click()
+    dlg.get_by_placeholder("e.g. Ravi", exact=True).fill(INVITEE_NAME)
+    dlg.get_by_placeholder("e.g. ravi@gmail.com", exact=True).fill("e2e.lgui.invite")
+    ok(dlg.get_by_text("First sign-in", exact=True).count() == 1, "Add login shows the 'First sign-in' choice")
+    ok(dlg.locator("button[aria-pressed=true]", has_text="Type a password").count() == 1
+       and dlg.locator("label", has_text="Password").count() == 1, "... with 'Type a password' chosen and the password box shown")
+    dlg.locator("button[aria-pressed]", has_text="Send an invite email").click()
+    ok(dlg.locator("label", has_text="Password").count() == 0, "'Send an invite email' hides the password box")
+    dlg.get_by_role("button", name="Add login", exact=True).click()
+    try:
+        dlg.get_by_text("Use an email address to send an invite.").wait_for(timeout=5000)
+        ok(True, "a login ID with an invite shows 'Use an email address to send an invite.'")
+    except Exception:
+        ok(False, "a login ID with an invite shows 'Use an email address to send an invite.'")
+    ok(not d1("SELECT 1 AS x FROM users WHERE login = 'e2e.lgui.invite'"), "... and no login is made")
+    dlg.get_by_placeholder("e.g. ravi@gmail.com", exact=True).fill(INVITEE)
+    hint = f"We email {INVITEE} a link to choose their own password. It works once, for 3 days."
+    ok(dlg.get_by_text(hint).count() == 1, "with an email, the invite is explained (once, 3 days)")
+    shot(pg, "team-add-invite-1440")
+    before = len(mailbox.mails(INVITEE))
+    dlg.get_by_role("button", name="Add login", exact=True).click()
+    ok(toast_seen(pg, f"Invite sent to {INVITEE}"), f"toast 'Invite sent to {INVITEE}'")
+    got = mailbox.wait_for(INVITEE, before + 1, 10)
+    ok(len(got) == before + 1 and got[-1]["subject"] == "VK Watches: your new login", "the invite email arrives")
+    tok1 = mailbox.token_of(got[-1]) if got else None
+    u = d1(f"SELECT pass_hash, invited_at FROM users WHERE login = '{INVITEE}'")
+    ok(u and u[0]["pass_hash"] is None and u[0]["invited_at"], "the login is saved without a password, with an invite")
+
+    row = pg.locator("li", has_text=f"Login: {INVITEE}").first
+    row.wait_for(timeout=15000)
+    ok(row.get_by_text("Invite not used yet", exact=True).count() == 1, "the row shows 'Invite not used yet'")
+    ok("invite sent" in row.inner_text(), "... says when the invite was sent")
+    resend = row.get_by_role("button", name="Resend invite")
+    ok(resend.count() == 1 and row.get_by_role("button", name="Send reset link").count() == 0, "... and has 'Resend invite'")
+
+    # ---------- Resend invite: two taps ----------
+    toast_gone(pg, f"Invite sent to {INVITEE}")
+    before = len(mailbox.mails(INVITEE))
+    resend.click()
+    confirm = row.get_by_role("button", name="Send email?")
+    ok(confirm.count() == 1, "the first tap asks 'Send email?'")
+    time.sleep(0.5)
+    ok(len(mailbox.mails(INVITEE)) == before, "... and sends nothing yet")
+    confirm.click()
+    ok(toast_seen(pg, f"Invite sent to {INVITEE}"), "the second tap sends it: toast 'Invite sent to ...'")
+    got = mailbox.wait_for(INVITEE, before + 1, 10)
+    tok2 = mailbox.token_of(got[-1]) if len(got) > before else None
+    ok(tok2 and tok2 != tok1, "a second invite email with a new link")
+    ok(tok1 and link_status(anon, tok1) == 400, "the first invite link stops working")
+
+    # ---------- the invited person opens the new link in their own browser ----------
+    c2 = context(b, viewport={"width": 390, "height": 844})
+    c2.add_init_script(GUIDE_SEEN)
+    pg2 = c2.new_page()
+    watch2 = Watch(pg2)
+    pg2.goto(BASE + "/vk-admin#set=" + (tok2 or ""), wait_until="load")
+    try:
+        pg2.wait_for_selector("#set-pw", timeout=20000)
+        ok(True, "the invite link opens the set-password screen")
+    except Exception:
+        ok(False, f"the invite link opens the set-password screen ({h1(pg2)})")
+    ok(h1(pg2) == f"Welcome, {INVITEE_NAME}", f"it greets them: 'Welcome, {INVITEE_NAME}' ({h1(pg2)})")
+    ok(f"Login: {INVITEE}" in pg2.locator("main").inner_text(), "it shows their login")
+    no_sideways_scroll(pg2, "390px invite welcome")
+    shot(pg2, "invite-welcome-390")
+    pg2.fill("#set-pw", INVITE_PW)
+    pg2.fill("#set-pw2", INVITE_PW)
+    pg2.get_by_role("button", name="Save password").click()
+    try:
+        pg2.get_by_text(SAVED).wait_for(timeout=10000)
+        ok(True, f"saving shows '{SAVED}'")
+    except Exception:
+        ok(False, f"saving shows '{SAVED}' ({h1(pg2)})")
+    ok(pg2.input_value("#admin-id") == INVITEE, "... with their login filled in")
+    ok(submit_sign_in(pg2, INVITE_PW), "the invited person signs in with the password they chose")
+    ok(not watch2.errors, f"invite link page: no console or page errors {watch2.errors[:3]}")
+    c2.close()
+
+    # ---------- back on Team logins ----------
+    pg.reload(wait_until="load")
+    pg.locator("h1", has_text="Team logins").wait_for(timeout=20000)
+    row = pg.locator("li", has_text=f"Login: {INVITEE}").first
+    try:
+        row.get_by_text("Invite used", exact=True).wait_for(timeout=20000)
+        ok(True, "after a reload the row shows 'Invite used'")
+    except Exception:
+        ok(False, f"after a reload the row shows 'Invite used' ({row.inner_text() if row.count() else ''})")
+    ok(row.get_by_text("Invite not used yet", exact=True).count() == 0, "... and no longer 'Invite not used yet'")
+    send = row.get_by_role("button", name="Send reset link")
+    ok(send.count() == 1 and row.get_by_role("button", name="Resend invite").count() == 0, "... and offers 'Send reset link'")
+    no_sideways_scroll(pg, "1440px team logins")
+    shot(pg, "team-1440")
+    toast_gone(pg, f"Invite sent to {INVITEE}")
+    before = len(mailbox.mails(INVITEE))
+    send.click()
+    row.get_by_role("button", name="Send email?").click()
+    ok(toast_seen(pg, f"Reset link sent to {INVITEE}"), f"'Send reset link' (two taps) -> toast 'Reset link sent to {INVITEE}'")
+    got = mailbox.wait_for(INVITEE, before + 1, 10)
+    ok(len(got) == before + 1 and got[-1]["subject"] == "VK Watches: set a new password", "... and the reset link email arrives")
+    for w, h in ((390, 844), (360, 780)):
+        pg.set_viewport_size({"width": w, "height": h})
+        time.sleep(0.5)
+        no_sideways_scroll(pg, f"{w}px team logins")
+        # The name and login text must keep room next to the buttons (they wrap below instead).
+        widths = pg.locator("main ul.divide-y > li").evaluate_all(
+            "els => els.map(e => Math.round(e.querySelector(':scope > span.min-w-0')?.getBoundingClientRect().width || 0))")
+        ok(widths and min(widths) >= 200, f"{w}px: every row's name and login get at least 200 px ({widths})")
+        shot(pg, f"team-{w}")
+    ok(not watch.errors, f"Team logins: no console or page errors {watch.errors[:3]}")
+    c.close()
+
+
 with sync_playwright() as p:
     print(f"ui_logins against {BASE}")
     os.makedirs(OUT, exist_ok=True)
@@ -305,6 +490,7 @@ with sync_playwright() as p:
         c, pg = res
         change_password(pg)
         c.close()
+    invites(p, b)
     online(b)
     b.close()
     cleanup()

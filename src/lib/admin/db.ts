@@ -88,6 +88,7 @@ const MAP: Record<Key, (r: Row) => unknown> = {
   team: (r): TeamMember => ({
     id: str(r.id), name: str(r.name), login: str(r.login), role: r.role === "accounts" ? "accounts" : "staff",
     active: yes(r.active), createdAt: num(r.createdAt), lastLoginAt: numOrNull(r.lastLoginAt),
+    invitedAt: numOrNull(r.invitedAt), inviteUsedAt: numOrNull(r.inviteUsedAt),
   }),
   sessions: (r): Session => ({
     id: str(r.id), kind: r.kind as Session["kind"], name: str(r.name), mobile: opt(r.mobile), memberId: opt(r.memberId),

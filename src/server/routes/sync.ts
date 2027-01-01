@@ -46,7 +46,9 @@ const TABLES: TableDef[] = [
   {
     key: "team",
     table: "users",
-    cols: "id, name, login, role, active, created_at AS createdAt, last_login_at AS lastLoginAt",
+    cols:
+      "id, name, login, role, active, created_at AS createdAt, last_login_at AS lastLoginAt, " +
+      "invited_at AS invitedAt, invite_used_at AS inviteUsedAt",
     roles: ["super"],
     where: { super: "role <> 'super'" },
   },

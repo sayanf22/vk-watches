@@ -56,6 +56,10 @@ export interface TeamMember {
   active: boolean;
   createdAt: number;
   lastLoginAt: number | null;
+  /** When the latest invite email was sent; null when they got a typed password. */
+  invitedAt: number | null;
+  /** When they chose their password with an invite link. */
+  inviteUsedAt: number | null;
 }
 
 export type CustomerKind = "individual" | "business";

@@ -11,8 +11,15 @@ Parts:
             no account enumeration, hashed single-use links, what a reset does (password, sessions,
             locks, audit, "password changed" email, device cookie), expiry, newest link wins,
             password changes end links, rate limits, the public daily cap and the cron clean-up.
-            Emails go only to the in-process mailbox (mailbox.py, 127.0.0.1:9125): start the server
-            with --var SITE_URL:https://localhost:8787 --var RESEND_API_KEY:local-test-key
+  invite    Super Admin invites and links: team.create with invite (no password, 72-hour link, the
+            invite email, can't sign in before), the link's first-time answer, setting the password
+            (invite_used_at synced, no password hash in sync, no "changed" email), team.sendLink
+            (invite again ends the older link, reset link for a member with a password, login IDs,
+            staff 403, 5 per member per hour, turned off / login changed / deleted links stop
+            working, a failed send answers emailed false, the daily cap), team.password ends a
+            pending invite.
+  Emails (reset, invite) go only to the in-process mailbox (mailbox.py, 127.0.0.1:9125): start the
+            server with --var SITE_URL:https://localhost:8787 --var RESEND_API_KEY:local-test-key
             --var RESEND_API_URL:http://127.0.0.1:9125/emails (e2e/README.md).
 
 Works on a database other suites already used: it resets the Super Admin to the first-login
@@ -579,7 +586,266 @@ def reset(p):
     cleanup()
 
 
-PARTS = {"security": security, "reset": reset}
+# ---------- invite: Super Admin invites and links ----------
+
+INVITE = "e2e-lg-invite@example.com"
+INVITE2 = "e2e-lg-invite2@example.com"
+INVITE3 = "e2e-lg-invite3@example.com"
+HASPW = "e2e-lg-haspw@example.com"
+RENAMED = "e2e-lg-renamed@example.com"
+RATE = "e2e-lg-rate@example.com"
+CAPPED = "e2e-lg-capped@example.com"
+CAPPED_PW = "e2e-lg-capped-pw@example.com"
+ADMIN_LINK_MS = 72 * 3_600_000
+
+
+def user_row(uid):
+    rows = d1(f"SELECT pass_hash, invited_at, invite_used_at, active FROM users WHERE id = '{uid}'")
+    return rows[0] if rows else None
+
+
+def links_of(uid):
+    return d1(f"SELECT token_hash, kind, created_at, expires_at FROM password_tokens WHERE user_id = '{uid}'")
+
+
+def team_row(ctx, uid):
+    rows = [x for x in full_sync(ctx).get("team", []) if x.get("id") == uid]
+    return rows[0] if rows else None
+
+
+def err(r):
+    return (r.json or {}).get("error", "")
+
+
+def invite(p):
+    setup()
+    mailbox.start()
+    sa, r = login(p, SUPER, INITIAL)
+    ok(r.status == 200, f"Super Admin signs in ({r.status})")
+    by = d1("SELECT name FROM users WHERE id = 'super'")[0]["name"]
+    anon = request_context(p)
+    gone = []  # ids of members this part deletes (their email_log rows are removed at the end)
+
+    # ---------- preflight + invite on create ----------
+    t0 = now_ms()
+    r = act(sa, "team.create", {"name": "E2E Lg Invite", "login": INVITE, "role": "staff", "invite": True})
+    inv = (r.json or {}).get("id")
+    m1 = next_mail(INVITE, 0)
+    if not ok(r.status == 200 and inv and m1 is not None, f"preflight: an invite reaches the local mailbox within 10 s ({r.status} {r.json})"):
+        print("FAIL the server was not started with the email --var flags: "
+              "--var SITE_URL:https://localhost:8787 --var RESEND_API_KEY:local-test-key "
+              "--var RESEND_API_URL:http://127.0.0.1:9125/emails (see e2e/README.md)")
+        cleanup()
+        return
+    ok(r.json == {"ok": True, "id": inv, "emailed": True}, f"team.create with invite -> {{ok, id, emailed: true}} ({r.json})")
+    ok(m1["from"] == FROM and m1["to"] == [INVITE] and set(m1["body"] or {}) == {"from", "to", "subject", "text"},
+       "the invite goes from VK Watches to the new login only, text only")
+    ok(m1["subject"] == "VK Watches: your new login", f"invite subject ({m1['subject']})")
+    text = m1["text"] or ""
+    urls = URL_RE.findall(text)
+    ok(len(urls) == 1 and urls[0].startswith(LINK_PREFIX), f"the invite has exactly one link on SITE_URL ({urls})")
+    ok("E2E Lg Invite" in text and INVITE in text and "Staff" in text and by in text and "within 3 days" in text
+       and "works once" in text and text.strip().endswith("VK Watches"),
+       "the invite names the person, their login, the role, the Super Admin, single use and 3 days")
+    tok1 = mailbox.token_of(m1)
+    rows = links_of(inv)
+    ok(len(rows) == 1 and rows[0]["kind"] == "admin" and rows[0]["expires_at"] - rows[0]["created_at"] == ADMIN_LINK_MS,
+       f"the invite link is an 'admin' link that works for 72 hours ({rows})")
+    ok(rows and tok1 and rows[0]["token_hash"] == hashlib.sha256(tok1.encode()).hexdigest(), "only the SHA-256 of the token is stored")
+    u = user_row(inv)
+    ok(u and u["pass_hash"] is None and (u["invited_at"] or 0) >= t0 and u["invite_used_at"] is None,
+       f"the invited login has no password and invited_at set ({u and {k: v for k, v in u.items() if k != 'pass_hash'}})")
+    det = d1(f"SELECT detail FROM audit_log WHERE action = 'team.create' AND target = '{inv}'")
+    ok(det and json.loads(det[0]["detail"]).get("invite") is True, f"audit team.create records invite: true ({det})")
+    _, r = login(p, INVITE, PW)
+    ok(r.status == 401, f"the invited login can't sign in before choosing a password ({r.status})")
+    row = team_row(sa, inv)
+    ok(row and row.get("invitedAt") == u["invited_at"] and row.get("inviteUsedAt") is None,
+       f"sync team row: invitedAt set, inviteUsedAt null ({row and {k: row.get(k) for k in ('invitedAt', 'inviteUsedAt')}})")
+    r = link_check(anon, tok1)
+    ok(r.status == 200 and (r.json or {}).get("firstTime") is True and (r.json or {}).get("name") == "E2E Lg Invite"
+       and (r.json or {}).get("login") == INVITE, f"the link check answers firstTime: true with the name ({r.json})")
+
+    # ---------- invite again: the older link stops working ----------
+    clear_limits()
+    before = mail_count(INVITE)
+    r = act(sa, "team.sendLink", {"id": inv})
+    ok(r.status == 200 and r.json == {"ok": True, "kind": "invite", "emailed": True}, f"team.sendLink for a pending invite -> kind invite ({r.status} {r.json})")
+    m2 = next_mail(INVITE, before)
+    tok2 = mailbox.token_of(m2)
+    ok(m2 is not None and m2["subject"] == "VK Watches: your new login" and tok2 and tok2 != tok1, "a new invite email with a new link")
+    ok(link_check(anon, tok1).status == 400 and link_check(anon, tok2).status == 200, "the older invite link stops working, the new one works")
+    u2 = user_row(inv)
+    ok(u2["invited_at"] >= u["invited_at"] and u2["pass_hash"] is None, "invited_at moves to the new invite")
+
+    # ---------- the invited person chooses a password ----------
+    before = mail_count(INVITE)
+    r = set_pw(anon, tok2, PW)
+    ok(r.status == 200 and r.json == {"ok": True, "login": INVITE}, f"set-password with the invite link -> 200 ({r.status} {r.json})")
+    u3 = user_row(inv)
+    ok(u3["pass_hash"] and u3["invite_used_at"] and u3["invited_at"] == u2["invited_at"], "the password is stored and invite_used_at is set")
+    row = team_row(sa, inv)
+    ok(row and row.get("inviteUsedAt") == u3["invite_used_at"] and row.get("invitedAt") == u3["invited_at"],
+       f"sync team row shows inviteUsedAt ({row and {k: row.get(k) for k in ('invitedAt', 'inviteUsedAt')}})")
+    team = full_sync(sa).get("team", [])
+    ok(team and all("passHash" not in x and "pass_hash" not in x for x in team), "no team row in sync carries a password hash")
+    st, r = login(p, INVITE, PW)
+    ok(r.status == 200, f"the invited person signs in with their password ({r.status})")
+    time.sleep(1.5)
+    ok(mail_count(INVITE) == before, "no 'password changed' email after using an invite")
+    ok(link_check(anon, tok2).status == 400, "the used invite link stops working")
+
+    # ---------- reset link for a member with a password ----------
+    clear_limits()
+    before = mail_count(INVITE)
+    r = act(sa, "team.sendLink", {"id": inv})
+    ok(r.status == 200 and r.json == {"ok": True, "kind": "reset", "emailed": True}, f"team.sendLink for a member with a password -> kind reset ({r.json})")
+    m3 = next_mail(INVITE, before)
+    text = (m3 or {}).get("text") or ""
+    urls = URL_RE.findall(text)
+    ok(m3 is not None and m3["subject"] == "VK Watches: set a new password", f"reset link subject ({m3 and m3['subject']})")
+    ok(len(urls) == 1 and urls[0].startswith(LINK_PREFIX) and INVITE in text and "3 days" in text and by in text,
+       "the reset link email has one link, the login, 3 days and who sent it")
+    tok3 = mailbox.token_of(m3)
+    rows = links_of(inv)
+    ok(len(rows) == 1 and rows[0]["kind"] == "admin" and rows[0]["expires_at"] - rows[0]["created_at"] == ADMIN_LINK_MS,
+       "it is a 72-hour 'admin' link")
+    r = link_check(anon, tok3)
+    ok(r.status == 200 and (r.json or {}).get("firstTime") is False, f"its link check answers firstTime: false ({r.json})")
+    u4 = user_row(inv)
+    ok(u4["invited_at"] == u3["invited_at"] and u4["invite_used_at"] == u3["invite_used_at"], "a reset link leaves the invite times alone")
+    kinds = [json.loads(x["detail"]).get("kind") for x in d1(
+        f"SELECT detail FROM audit_log WHERE action = 'team.sendLink' AND target = '{inv}' ORDER BY id")]
+    ok(kinds == ["invite", "reset"], f"audit team.sendLink records the kind ({kinds})")
+    ok(api(st, "GET", "/api/auth/me", origin=None).status == 200, "sending a reset link does not sign the member out")
+
+    # ---------- who can send what ----------
+    r = act(sa, "team.create", {"name": "E2E Lg Id", "login": ID_LOGIN, "role": "accounts", "invite": True})
+    ok(r.status == 400 and err(r) == "Use an email address to send an invite.", f"invite for a login ID -> 400 ({r.status} {r.json})")
+    ok(not d1(f"SELECT 1 AS x FROM users WHERE login = '{ID_LOGIN}'"), "... and no login is made")
+    r = act(sa, "team.create", {"name": "E2E Lg Id", "login": ID_LOGIN, "role": "accounts", "invite": False})
+    ok(r.status == 400, f"no invite and no password -> 400 ({r.status} {r.json})")
+    r = act(sa, "team.create", {"name": "E2E Lg Id", "login": ID_LOGIN, "role": "accounts", "password": PW})
+    id_id = (r.json or {}).get("id")
+    ok(r.status == 200 and r.json == {"ok": True, "id": id_id}, f"a login ID with a typed password is made as before ({r.json})")
+    r = act(sa, "team.sendLink", {"id": id_id})
+    ok(r.status == 400 and err(r) == "This login has no email address. Use New password instead.", f"team.sendLink for a login ID -> 400 ({r.status} {r.json})")
+    r = act(st, "team.sendLink", {"id": inv})
+    ok(r.status == 403, f"staff calling team.sendLink -> 403 ({r.status})")
+    r = act(st, "team.create", {"name": "E2E Lg X", "login": INVITE2, "role": "staff", "invite": True})
+    ok(r.status == 403, f"staff calling team.create with invite -> 403 ({r.status})")
+    r = act(sa, "team.sendLink", {"id": "no-such-login"})
+    ok(r.status == 404, f"team.sendLink for a deleted login -> 404 ({r.status})")
+
+    # ---------- 5 emails per member per hour ----------
+    r = act(sa, "team.create", {"name": "E2E Lg Rate", "login": RATE, "role": "accounts", "password": PW})
+    rate_id = (r.json or {}).get("id")
+    rs = [act(sa, "team.sendLink", {"id": rate_id}) for _ in range(6)]
+    ok([x.status for x in rs[:5]] == [200] * 5, f"5 links to one member within an hour -> 200 ({[x.status for x in rs]})")
+    ok(rs[5].status == 429 and err(rs[5]).startswith("Too many emails to this login. Wait ") and err(rs[5]).endswith(" minutes."),
+       f"the 6th -> 429 'Too many emails to this login' ({rs[5].status} {rs[5].json})")
+    ok(len(mailbox.wait_for(RATE, 5, 5)) == 5, "... and only 5 emails were sent")
+    time.sleep(1)
+    ok(mail_count(RATE) == 5, f"no 6th email ({mail_count(RATE)})")
+
+    # ---------- turned off, login changed, deleted ----------
+    r = act(sa, "team.create", {"name": "E2E Lg Haspw", "login": HASPW, "role": "staff", "password": PW})
+    hp = (r.json or {}).get("id")
+    ok(r.status == 200 and hp, f"member {HASPW} made ({r.status})")
+    r = act(sa, "team.sendLink", {"id": hp})
+    ok(r.status == 200, f"the mail-user lock of one member does not block another ({r.status})")
+    tok = mailbox.token_of(next_mail(HASPW, 0))
+    clear_limits()
+    ok(link_check(anon, tok).status == 200, "the member's link works")
+    r = act(sa, "team.update", {"id": hp, "name": "E2E Lg Haspw", "login": HASPW, "role": "staff", "active": False})
+    ok(r.status == 200, f"the member is turned off ({r.status})")
+    ok(link_check(anon, tok).status == 400 and not links_of(hp), "turned off: the open link stops working and its row is gone")
+    r = act(sa, "team.sendLink", {"id": hp})
+    ok(r.status == 409 and err(r) == "This login is turned off. Turn it on first.", f"team.sendLink while turned off -> 409 ({r.status} {r.json})")
+    act(sa, "team.update", {"id": hp, "name": "E2E Lg Haspw", "login": HASPW, "role": "staff", "active": True})
+    ok(link_check(anon, tok).status == 400, "... and it stays invalid after turning the login on again")
+
+    clear_limits()
+    before = mail_count(HASPW)
+    act(sa, "team.sendLink", {"id": hp})
+    tok = mailbox.token_of(next_mail(HASPW, before))
+    ok(link_check(anon, tok).status == 200, "a new link works")
+    r = act(sa, "team.update", {"id": hp, "name": "E2E Lg Haspw", "login": HASPW, "role": "staff", "active": True})
+    ok(r.status == 200 and link_check(anon, tok).status == 200 and links_of(hp), "saving without changing the login keeps the link")
+    r = act(sa, "team.update", {"id": hp, "name": "E2E Lg Haspw", "login": RENAMED, "role": "staff", "active": True})
+    ok(r.status == 200, f"the login ID is changed ({r.status})")
+    ok(link_check(anon, tok).status == 400 and not links_of(hp), "login changed: the old link stops working and its row is gone")
+
+    clear_limits()
+    r = act(sa, "team.sendLink", {"id": hp})
+    m = next_mail(RENAMED, 0)
+    tok = mailbox.token_of(m)
+    ok(r.status == 200 and m is not None and m["to"] == [RENAMED], "the next link goes to the new email")
+    ok(link_check(anon, tok).status == 200, "... and works")
+    r = act(sa, "team.delete", {"id": hp})
+    gone.append(hp)
+    ok(r.status == 200, f"the member is deleted ({r.status})")
+    ok(link_check(anon, tok).status == 400, "deleted: the link stops working")
+    ok(d1(f"SELECT COUNT(*) AS n FROM password_tokens WHERE user_id = '{hp}'")[0]["n"] == 0, "... and no password_tokens row is left")
+
+    # ---------- a typed password ends a pending invite ----------
+    clear_limits()
+    r = act(sa, "team.create", {"name": "E2E Lg Invite3", "login": INVITE3, "role": "accounts", "invite": True})
+    i3 = (r.json or {}).get("id")
+    tok = mailbox.token_of(next_mail(INVITE3, 0))
+    ok(r.status == 200 and tok, f"another invite is sent ({r.status})")
+    r = act(sa, "team.password", {"id": i3, "password": PW})
+    ok(r.status == 200, f"the Super Admin types a password for them instead ({r.status})")
+    u = user_row(i3)
+    ok(u["pass_hash"] and u["invited_at"] is None and u["invite_used_at"] is None, "the pending invite is cleared (invited_at null)")
+    row = team_row(sa, i3)
+    ok(row and row.get("invitedAt") is None and row.get("inviteUsedAt") is None, "sync shows no invite for them")
+    ok(link_check(anon, tok).status == 400, "the invite link stops working")
+    r = act(sa, "team.sendLink", {"id": i3})
+    ok(r.status == 200 and (r.json or {}).get("kind") == "reset", f"team.sendLink now sends a reset link ({r.json})")
+    u = user_row(inv)
+    r = act(sa, "team.password", {"id": inv, "password": PW})
+    ok(r.status == 200 and user_row(inv)["invited_at"] == u["invited_at"], "a typed password keeps the times of an invite already used")
+
+    # ---------- a failed send ----------
+    mailbox.fail_next(1)
+    r = act(sa, "team.create", {"name": "E2E Lg Invite2", "login": INVITE2, "role": "staff", "invite": True})
+    i2 = (r.json or {}).get("id")
+    ok(r.status == 200 and r.json == {"ok": True, "id": i2, "emailed": False}, f"the mail server fails -> create answers emailed: false ({r.json})")
+    logs = d1(f"SELECT ok, status, kind FROM email_log WHERE user_id = '{i2}'")
+    ok(logs == [{"ok": 0, "status": 500, "kind": "invite"}], f"email_log records the failed attempt with ok 0 ({logs})")
+    ok(user_row(i2)["invited_at"] is not None, "the login is still made, with a pending invite")
+    mailbox.fail_next(1)
+    r = act(sa, "team.sendLink", {"id": i2})
+    ok(r.status == 200 and r.json == {"ok": True, "kind": "invite", "emailed": False}, f"team.sendLink with a failing mail server -> emailed: false ({r.json})")
+    r = act(sa, "team.sendLink", {"id": i2})
+    m = next_mail(INVITE2, 0)
+    ok(r.status == 200 and (r.json or {}).get("emailed") is True and m is not None, "Resend invite works once the mail server is back")
+
+    # ---------- daily cap (80 emails in 24 hours) ----------
+    d1("WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 79) "
+       f"INSERT INTO email_log (at, kind, user_id, ok, status) SELECT {now_ms()}, 'link', 'e2e-cap', 1, 200 FROM n")
+    before = len(mailbox.mails())
+    r = act(sa, "team.sendLink", {"id": i3})
+    ok(r.status == 429 and err(r).startswith("Today's email limit is reached."), f"with 80 emails today, team.sendLink -> 429 ({r.status} {r.json})")
+    r = act(sa, "team.create", {"name": "E2E Lg Capped", "login": CAPPED, "role": "staff", "invite": True})
+    ok(r.status == 429 and "type a password instead" in err(r), f"... and an invite on create -> 429 ({r.status} {r.json})")
+    ok(not d1(f"SELECT 1 AS x FROM users WHERE login = '{CAPPED}'"), "... without making the login")
+    r = act(sa, "team.create", {"name": "E2E Lg Capped Pw", "login": CAPPED_PW, "role": "staff", "password": PW})
+    ok(r.status == 200, f"a typed password still works while the cap is reached ({r.status})")
+    time.sleep(1)
+    ok(len(mailbox.mails()) == before, "no email is sent while capped")
+    d1("DELETE FROM email_log WHERE user_id = 'e2e-cap'")
+
+    links = [u for x in mailbox.mails() for u in URL_RE.findall(x["text"] or "")]
+    ok(links and all(u.startswith(LINK_PREFIX) for u in links), f"every link mailed in this run starts with {LINK_PREFIX} ({len(links)} links)")
+    ok(all(x["to"] and all(t.endswith("@example.com") for t in x["to"]) for x in mailbox.mails()), "every email went to an @example.com address")
+    if gone:
+        d1("DELETE FROM email_log WHERE user_id IN (" + ", ".join(f"'{g}'" for g in gone) + ")")
+    cleanup()
+
+
+PARTS = {"security": security, "reset": reset, "invite": invite}
 
 if PART not in PARTS:
     print(f"Unknown part {PART!r}. Use one of: {', '.join(PARTS)}")

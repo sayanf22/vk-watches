@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, LogOut, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { KeyRound, LogOut, Mail, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useAction } from "@/lib/admin/api";
-import { fmtAgo, isLive, PASSWORD_MIN, useDB, type TeamMember } from "@/lib/admin/db";
+import { fmtAgo, isEmailLogin, isLive, PASSWORD_MIN, useDB, type TeamMember } from "@/lib/admin/db";
 import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, Modal, PageHeader, Segments, Toggle, toast } from "../ui";
 
 /** Same rule as the server (src/server/validate.ts login()). */
@@ -39,19 +39,27 @@ export function TeamPage() {
           <ul className="divide-y divide-line">
             {db.team.map((m) => {
               const online = db.sessions.some((s) => s.memberId === m.id && isLive(s));
+              const pending = m.invitedAt !== null && m.inviteUsedAt === null;
               return (
                 <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
                   <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-paper text-base font-extrabold">
                     {m.name.slice(0, 1).toUpperCase()}
                   </span>
-                  <span className="min-w-0 flex-1">
+                  {/* basis-56: on a phone the buttons wrap below instead of squeezing the name and login. */}
+                  <span className="min-w-0 grow basis-56">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="text-base font-bold">{m.name}</span>
                       <Badge tone={m.role === "staff" ? "accent" : "warn"}>{m.role === "staff" ? "Staff" : "Accounts"}</Badge>
                       {!m.active ? <Badge tone="bad">Turned off</Badge> : online ? <Badge tone="ok">Online</Badge> : null}
+                      {pending ? <Badge tone="warn">Invite not used yet</Badge> : m.inviteUsedAt ? <Badge tone="ok">Invite used</Badge> : null}
                     </span>
-                    <span className="mt-0.5 block text-sm font-semibold text-slate">
-                      Login: {m.login} · {m.lastLoginAt ? `last in ${fmtAgo(m.lastLoginAt)}` : "never signed in"}
+                    <span className="mt-0.5 block break-words text-sm font-semibold text-slate">
+                      Login: {m.login} ·{" "}
+                      {pending && m.invitedAt !== null
+                        ? `invite sent ${fmtAgo(m.invitedAt)}`
+                        : m.lastLoginAt
+                          ? `last in ${fmtAgo(m.lastLoginAt)}`
+                          : "never signed in"}
                     </span>
                   </span>
                   <span className="flex flex-wrap gap-2">
@@ -66,6 +74,22 @@ export function TeamPage() {
                       >
                         <LogOut className="size-4" aria-hidden /> Log out
                       </Button>
+                    )}
+                    {m.active && isEmailLogin(m.login) && (
+                      <ConfirmButton
+                        size="sm"
+                        variant="secondary"
+                        confirmText="Send email?"
+                        disabled={busy}
+                        onConfirm={async () => {
+                          const r = await run<{ kind?: string; emailed?: boolean }>("team.sendLink", { id: m.id });
+                          if (!r) return;
+                          if (!r.emailed) toast("The email could not be sent. Try again later, or use New password.", "bad");
+                          else toast(r.kind === "invite" ? `Invite sent to ${m.login}` : `Reset link sent to ${m.login}`);
+                        }}
+                      >
+                        <Mail className="size-4" aria-hidden /> {pending ? "Resend invite" : "Send reset link"}
+                      </ConfirmButton>
                     )}
                     <Button size="sm" variant="secondary" onClick={() => setResetFor(m)}>
                       <KeyRound className="size-4" aria-hidden /> New password
@@ -92,11 +116,13 @@ function MemberForm({ member, onClose }: { member: TeamMember | null; onClose: (
   const [login, setLogin] = useState(member?.login ?? "");
   const [role, setRole] = useState<TeamMember["role"]>(member?.role ?? "staff");
   const [password, setPassword] = useState(() => (member ? "" : makePassword()));
+  const [firstSignIn, setFirstSignIn] = useState<"password" | "invite">("password");
   const [active, setActive] = useState(member?.active ?? true);
   const [tried, setTried] = useState(false);
   const [run, busy] = useAction();
   if (!db) return null;
 
+  const invite = !member && firstSignIn === "invite";
   const taken = db.team.some((t) => t.id !== member?.id && t.login === login);
   const errs = {
     name: name.trim().length < 2 ? "Enter a name." : null,
@@ -105,18 +131,26 @@ function MemberForm({ member, onClose }: { member: TeamMember | null; onClose: (
       : taken
         ? "This login ID is taken."
         : null,
-    password: !member && password.length < PASSWORD_MIN ? `At least ${PASSWORD_MIN} characters.` : null,
+    password: !member && !invite && password.length < PASSWORD_MIN ? `At least ${PASSWORD_MIN} characters.` : null,
+    invite: invite && !isEmailLogin(login) ? "Use an email address to send an invite." : null,
   };
-  const ok = !errs.name && !errs.login && !errs.password;
+  const ok = !errs.name && !errs.login && !errs.password && !errs.invite;
 
   const save = async () => {
     setTried(true);
     if (!ok || busy) return;
-    const r = member
-      ? await run("team.update", { id: member.id, name: name.trim(), login, role, active })
-      : await run("team.create", { name: name.trim(), login, role, password });
-    if (!r) return;
-    toast(member ? "Login updated" : `Login made. Share "${login}" and the password with ${name.trim()}.`);
+    if (member) {
+      if (!(await run("team.update", { id: member.id, name: name.trim(), login, role, active }))) return;
+      toast("Login updated");
+    } else if (invite) {
+      const r = await run<{ emailed?: boolean }>("team.create", { name: name.trim(), login, role, invite: true });
+      if (!r) return;
+      if (r.emailed) toast(`Invite sent to ${login}`);
+      else toast("Login made, but the invite email could not be sent. Tap Resend invite, or set a password with New password.", "bad");
+    } else {
+      if (!(await run("team.create", { name: name.trim(), login, role, password }))) return;
+      toast(`Login made. Share "${login}" and the password with ${name.trim()}.`);
+    }
     onClose();
   };
 
@@ -172,6 +206,28 @@ function MemberForm({ member, onClose }: { member: TeamMember | null; onClose: (
           />
         </Field>
         {!member && (
+          // Not a Field: Field is a <label>, and the choice holds buttons.
+          <div>
+            <p className="mb-1.5 block text-sm font-bold text-ink">First sign-in</p>
+            <Segments
+              value={firstSignIn}
+              onChange={setFirstSignIn}
+              options={[
+                { value: "password", label: "Type a password" },
+                { value: "invite", label: "Send an invite email" },
+              ]}
+            />
+            {invite &&
+              (tried && errs.invite ? (
+                <p className="mt-1.5 text-sm font-semibold text-[#b3261e]">{errs.invite}</p>
+              ) : (
+                <p className="mt-1.5 break-words text-xs font-semibold text-slate">
+                  We email {login || "them"} a link to choose their own password. It works once, for 3 days.
+                </p>
+              ))}
+          </div>
+        )}
+        {!member && !invite && (
           <Field label="Password" error={tried ? errs.password : null} hint="Share it with them in person or on WhatsApp.">
             <div className="flex gap-2">
               <Input value={password} onChange={(e) => setPassword(e.target.value.slice(0, 40))} spellCheck={false} />
