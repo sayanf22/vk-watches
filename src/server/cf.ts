@@ -67,6 +67,12 @@ export interface Env {
   R2_BUCKET?: string;
   /** Only for local tests and EU-jurisdiction buckets. */
   R2_ENDPOINT?: string;
+  /** Resend API key (sending only). Emails go out only with this key and a valid SITE_URL (email.ts). */
+  RESEND_API_KEY?: string;
+  /** Local tests only: a capture server on http://127.0.0.1:<port>/ or http://localhost:<port>/. Any other value is ignored. */
+  RESEND_API_URL?: string;
+  /** The site's fixed https address for links in emails (wrangler.jsonc "vars"). Links never use the request Host. */
+  SITE_URL?: string;
 }
 
 /** The generated OpenNext handler (.open-next/worker.js default export). */

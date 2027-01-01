@@ -78,6 +78,20 @@ export async function cleanupCounters(env: Env, now: number): Promise<void> {
     .run();
 }
 
+/**
+ * Once a day (same run as cleanupMedia): deletes password links that ran out and email_log rows
+ * older than 30 days. `at` only picks the run; the deletes use the real clock, so a test run with
+ * a future scheduled time never deletes links that still work.
+ */
+export async function cleanupLinks(env: Env, at: number, now: number): Promise<void> {
+  const d = new Date(at);
+  if (d.getUTCHours() !== 20 || d.getUTCMinutes() >= 15) return;
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM password_tokens WHERE expires_at <= ?1").bind(now),
+    env.DB.prepare("DELETE FROM email_log WHERE at < ?1 - 2592000000").bind(now),
+  ]);
+}
+
 export async function handleScheduled(c: Scheduled, env: Env): Promise<void> {
   const now = Date.now();
   const at = c.scheduledTime || now;
@@ -89,6 +103,7 @@ export async function handleScheduled(c: Scheduled, env: Env): Promise<void> {
     ["repeating entries", () => runDue(env, now)],
     ["photo clean-up", () => cleanupMedia(env, at)],
     ["counter clean-up", () => cleanupCounters(env, at)],
+    ["link clean-up", () => cleanupLinks(env, at, now)],
   ];
   const errors: unknown[] = [];
   for (const [name, job] of jobs) {

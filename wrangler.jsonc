@@ -35,7 +35,10 @@
     { "name": "ACCESS_LIMIT", "namespace_id": "41002", "simple": { "limit": 30, "period": 60 } },
     { "name": "LIST_LIMIT", "namespace_id": "41003", "simple": { "limit": 60, "period": 60 } }
   ],
-  // Ends 2-hour customer visits, posts due repeating money entries, and in the 20:00 UTC run cleans unused photos and spent sign-in counters. Runs in UTC.
+  // The site address used in email links (Forgot password). Links never use the request's Host header.
+  // Change it to https://vkwatches.in when that domain is attached to this Worker.
+  "vars": { "SITE_URL": "https://vk-watches.vkwatches8.workers.dev" },
+  // Ends 2-hour customer visits, posts due repeating money entries, and in the 20:00 UTC run cleans unused photos, spent sign-in counters and expired email links. Runs in UTC.
   "triggers": { "crons": ["*/15 * * * *"] },
   "preview_urls": false,
   "send_metrics": false,

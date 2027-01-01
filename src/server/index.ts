@@ -20,6 +20,7 @@ import { authRoutes } from "./routes/auth";
 import { catalogueRoutes } from "./routes/catalogue";
 import { listRoutes } from "./routes/list";
 import { MEDIA_PATH, mediaRoutes, serveMedia } from "./routes/media";
+import { passwordRoutes } from "./routes/password";
 import { publicRoutes } from "./routes/public";
 import { syncRoutes } from "./routes/sync";
 import { PAGES } from "./pages";
@@ -30,6 +31,7 @@ type Route = (req: Request, env: Env, ctx: Ctx) => Promise<Response>;
 
 const ROUTES: Record<string, Route> = {
   ...authRoutes,
+  ...passwordRoutes,
   ...accessRoutes,
   ...publicRoutes,
   ...syncRoutes,

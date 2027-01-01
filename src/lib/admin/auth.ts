@@ -93,6 +93,41 @@ export async function changePassword(input: { current: string; next: string; log
   return r.ok ? { ok: true } : { ok: false, error: errorOf(r.data, "Could not change the password. Please try again.") };
 }
 
+/* ---------- Forgot password and email links (no session needed) ---------- */
+
+export interface LinkInfo {
+  name: string;
+  login: string;
+  /** An invite: the person has no password yet. */
+  firstTime: boolean;
+  expiresAt: number;
+}
+
+type Failed = { ok: false; error: string; reason?: string };
+const failed = (r: { data: Record<string, unknown> }, fallback: string): Failed => ({
+  ok: false,
+  error: errorOf(r.data, fallback),
+  reason: typeof r.data.reason === "string" ? r.data.reason : undefined,
+});
+
+/** Asks for a link by email. The answer is the same whether or not the email has a login. */
+export async function requestReset(email: string): Promise<{ ok: true } | Failed> {
+  const r = await post("/api/auth/forgot", { email: email.trim() });
+  return r.ok ? { ok: true } : failed(r, "Could not send the link. Please try again.");
+}
+
+/** Checks a link from an email without using it up. reason "invalid" = expired, used or wrong. */
+export async function checkLink(token: string): Promise<{ ok: true; link: LinkInfo } | Failed> {
+  const r = await post("/api/auth/link", { token });
+  return r.ok ? { ok: true, link: r.data as unknown as LinkInfo } : failed(r, "Could not check the link. Please try again.");
+}
+
+/** Sets a new password with a link. It does not sign in. */
+export async function setPasswordFromLink(token: string, password: string): Promise<{ ok: true; login: string } | Failed> {
+  const r = await post("/api/auth/set-password", { token, password });
+  return r.ok ? { ok: true, login: String(r.data.login ?? "") } : failed(r, "Could not save the password. Please try again.");
+}
+
 /** undefined while loading (and on the server), null when signed out. */
 export function useAdminSession(): AdminSession | null | undefined {
   return useSyncExternalStore<AdminSession | null | undefined>(subscribe, () => state, () => undefined);

@@ -29,6 +29,14 @@ export const LOCKS = {
    */
   list: { max: 200, windowMs: 15 * MIN, lockMs: 15 * MIN },
   listReplace: { max: 10, windowMs: 15 * MIN, lockMs: 15 * MIN },
+  /** Forgot password requests for one email, counted for every request (known email or not). */
+  forgot: { max: 3, windowMs: 60 * MIN, lockMs: 60 * MIN },
+  /** Forgot password requests from one IP. */
+  forgotIp: { max: 10, windowMs: 60 * MIN, lockMs: 60 * MIN },
+  /** Wrong, expired or used password links from one IP. */
+  link: { max: 10, windowMs: 15 * MIN, lockMs: 15 * MIN },
+  /** Emails the Super Admin sends to one login (invites and reset links). */
+  mailUser: { max: 5, windowMs: 60 * MIN, lockMs: 60 * MIN },
 } as const;
 
 /** The longest window above; auth_failures rows older than this and not locked are spent. */

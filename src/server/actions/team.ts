@@ -2,6 +2,7 @@
 import { PASSWORD_MIN } from "../../lib/admin/model";
 import { hashPassword } from "../crypto";
 import { ApiError } from "../http";
+import { clearLoginLocks } from "../links";
 import { pepperOf } from "../routes/auth";
 import { Tx, VER } from "../tx";
 import { bool, id, login, oneOf, str } from "../validate";
@@ -81,12 +82,9 @@ const setPassword: Action = {
     const tx = new Tx(c.env.DB).bump();
     tx.add(`UPDATE users SET pass_hash = ?1, ver = ${VER} WHERE id = ?2`, hash, memberId);
     if (logout) endUserSessions(tx, c, memberId);
-    // Lifts every sign-in lock on this login: the password-change key, the cross-IP cap and the
-    // per-IP "login:<id>|<ip>" keys (a key range, not LIKE: a login may contain "_").
-    tx.add(
-      "DELETE FROM auth_failures WHERE key IN (?1, ?2) OR (key >= ?3 AND key < ?4)",
-      `login:${m.login}`, `login-all:${m.login}`, `login:${m.login}|`, `login:${m.login}}`,
-    );
+    clearLoginLocks(tx, m.login);
+    // A password change ends any open email link.
+    tx.add("DELETE FROM password_tokens WHERE user_id = ?1", memberId);
     tx.audit(actorOf(c), "team.password", memberId, { logout }, c.ip);
     await tx.run();
     return { ok: true };

@@ -7,6 +7,13 @@ Parts:
             8-character minimum for new access codes (F19), the visitor sees the name typed in this
             visit while the panel keeps the saved name (F4), and customer sign-up end to end with a
             returning mobile number (visits, first visit ended, My list kept).
+  reset     Forgot password and email links: the email (sender, text only, one link on SITE_URL),
+            no account enumeration, hashed single-use links, what a reset does (password, sessions,
+            locks, audit, "password changed" email, device cookie), expiry, newest link wins,
+            password changes end links, rate limits, the public daily cap and the cron clean-up.
+            Emails go only to the in-process mailbox (mailbox.py, 127.0.0.1:9125): start the server
+            with --var SITE_URL:https://localhost:8787 --var RESEND_API_KEY:local-test-key
+            --var RESEND_API_URL:http://127.0.0.1:9125/emails (e2e/README.md).
 
 Works on a database other suites already used: it resets the Super Admin to the first-login
 secret and removes its own rows (logins e2e-lg-...@example.com and e2e.lg.id, mobiles 91234001xx)
@@ -15,11 +22,16 @@ before starting and at the end.
 import base64
 import hashlib
 import hmac
+import http.client
 import json
 import os
+import re
+import ssl
 import sys
 import time
+import urllib.parse
 
+import mailbox
 from lib import BASE, api, d1, dev_var, finish, ok, request_context, sync_playwright
 
 PART = sys.argv[sys.argv.index("--part") + 1] if "--part" in sys.argv else "security"
@@ -98,7 +110,10 @@ def pbkdf2_hash(pw):
 
 def cleanup():
     mobiles = ",".join(f"'{m}'" for m in MOBILES)
+    mine = "SELECT id FROM users WHERE login LIKE 'e2e-lg%' OR login = 'e2e.lg.id'"
     d1(
+        f"DELETE FROM email_log WHERE user_id = 'e2e-cap' OR user_id IN ({mine}); "
+        f"DELETE FROM password_tokens WHERE user_id IN ({mine}); "
         "DELETE FROM auth_failures; "
         f"DELETE FROM customer_lists WHERE customer_id IN (SELECT id FROM customers WHERE mobile IN ({mobiles})); "
         f"DELETE FROM customers WHERE mobile IN ({mobiles}); "
@@ -233,7 +248,338 @@ def security(p):
     cleanup()
 
 
-PARTS = {"security": security}
+# ---------- reset: Forgot password and email links ----------
+
+RESET = "e2e-lg-reset@example.com"
+OFF = "e2e-lg-off@example.com"
+NOBODY = "e2e-lg-nobody@example.com"
+NEW_PW = "E2e-Logins-New-2"
+NEW_PW2 = "E2e-Logins-New-3"
+SITE = "https://localhost:8787"  # the --var SITE_URL the server was started with
+LINK_PREFIX = SITE + "/vk-admin#set="
+URL_RE = re.compile(r"https?://\S+")
+FROM = "VK Watches <no-reply@vkwatches.in>"
+
+
+def is_binding_429(r):
+    """The LOGIN_LIMIT binding (20 a minute per key) answers 429 with retryInSeconds 60; D1 locks are longer."""
+    return r.status == 429 and (r.json or {}).get("retryInSeconds") == 60
+
+
+def post_retry(ctx, path, body):
+    for _ in range(3):
+        r = api(ctx, "POST", path, body)
+        if is_binding_429(r):
+            time.sleep(62)
+            continue
+        return r
+    return r
+
+
+def forgot(ctx, email):
+    return post_retry(ctx, "/api/auth/forgot", {"email": email})
+
+
+def link_check(ctx, token):
+    return post_retry(ctx, "/api/auth/link", {"token": token})
+
+
+def set_pw(ctx, token, pw):
+    return post_retry(ctx, "/api/auth/set-password", {"token": token, "password": pw})
+
+
+def locked_429(r, at_least=600):
+    """A 429 from a D1 lock (not from the per-minute binding)."""
+    return r.status == 429 and ((r.json or {}).get("retryInSeconds") or 0) >= at_least
+
+
+def clear_limits():
+    d1("DELETE FROM auth_failures WHERE key LIKE 'forgot%' OR key LIKE 'link%'")
+
+
+def cookie_of(res, name):
+    for c in res.set_cookies:
+        if c.startswith(name + "="):
+            return c.split(";", 1)[0].split("=", 1)[1]
+    return None
+
+
+def login_with_device(p, who, pw, device):
+    """Signs in on a fresh cookie jar that sends only this device cookie."""
+    for _ in range(3):
+        c = request_context(p)
+        r = c.fetch(BASE + "/api/auth/login", method="POST", data=json.dumps({"login": who, "password": pw}),
+                    headers={"origin": BASE, "content-type": "application/json", "cookie": f"__Host-vk_d={device}"})
+        try:
+            data = r.json()
+        except Exception:
+            data = None
+        if r.status == 429 and (data or {}).get("retryInSeconds") == 60:
+            time.sleep(62)
+            continue
+        return r.status, data
+    return r.status, data
+
+
+def spoofed_post(path, body, host):
+    """POST with a foreign Host and matching Origin (Python's http.client lets us set Host)."""
+    u = urllib.parse.urlsplit(BASE)
+    conn = http.client.HTTPSConnection(u.hostname, u.port or 443, context=ssl._create_unverified_context(), timeout=30)
+    raw = json.dumps(body)
+    conn.request("POST", path, body=raw, headers={
+        "Host": host, "Origin": f"https://{host}", "content-type": "application/json",
+        "user-agent": "Mozilla/5.0 e2e", "content-length": str(len(raw)),
+    })
+    res = conn.getresponse()
+    status = res.status
+    res.read()
+    conn.close()
+    return status
+
+
+def mail_count(to):
+    return len(mailbox.mails(to))
+
+
+def next_mail(to, before, timeout=10):
+    got = mailbox.wait_for(to, before + 1, timeout)
+    return got[before] if len(got) > before else None
+
+
+def reset(p):
+    setup()
+    mailbox.start()
+    sa, r = login(p, SUPER, INITIAL)
+    ok(r.status == 200, f"Super Admin signs in ({r.status})")
+    r = act(sa, "team.create", {"name": "E2E Lg Reset", "login": RESET, "role": "staff", "password": PW})
+    uid = (r.json or {}).get("id")
+    ok(r.status == 200 and uid, f"staff login {RESET} made ({r.status})")
+    r = act(sa, "team.create", {"name": "E2E Lg Off", "login": OFF, "role": "accounts", "password": PW})
+    off_id = (r.json or {}).get("id")
+    r2 = act(sa, "team.update", {"id": off_id, "name": "E2E Lg Off", "login": OFF, "role": "accounts", "active": False})
+    ok(r.status == 200 and r2.status == 200, f"accounts login {OFF} made and turned off ({r.status} {r2.status})")
+    r = act(sa, "team.create", {"name": "E2E Lg Id", "login": ID_LOGIN, "role": "accounts", "password": PW})
+    ok(r.status == 200, f"login ID {ID_LOGIN} made ({r.status})")
+    anon = request_context(p)
+
+    # ---------- preflight: the server sends to this mailbox ----------
+    r = forgot(anon, RESET)
+    m = next_mail(RESET, 0)
+    if not ok(r.status == 200 and m is not None, f"preflight: Forgot password reaches the local mailbox within 10 s ({r.status} {r.json})"):
+        print("FAIL the server was not started with the email --var flags: "
+              "--var SITE_URL:https://localhost:8787 --var RESEND_API_KEY:local-test-key "
+              "--var RESEND_API_URL:http://127.0.0.1:9125/emails (see e2e/README.md)")
+        cleanup()
+        return
+
+    # ---------- the email ----------
+    ok(m["from"] == FROM, f"sent from {FROM} ({m['from']})")
+    ok(m["auth"] == "Bearer local-test-key", "sent with the configured key as a Bearer token")
+    ok(isinstance(m["body"], dict) and set(m["body"]) == {"from", "to", "subject", "text"}, f"text only, no HTML ({sorted(m['body'] or {})})")
+    ok(m["to"] == [RESET], f"sent to the login's email only ({m['to']})")
+    ok(m["subject"] == "VK Watches: set a new password", f"subject ({m['subject']})")
+    text = m["text"] or ""
+    urls = URL_RE.findall(text)
+    ok(len(urls) == 1 and urls[0].startswith(LINK_PREFIX), f"exactly one link and it starts with {LINK_PREFIX} ({urls})")
+    ok("E2E Lg Reset" in text and RESET in text and "The link works once." in text and "60 minutes" in text
+       and "didn't ask for this" in text and text.strip().endswith("VK Watches"),
+       "the text has the name, the login, single use, 60 minutes, what to do if it wasn't them, and is signed VK Watches")
+    ok("<" not in text and "http://" not in text, "no HTML and no other address in the text")
+    tok = mailbox.token_of(m)
+    rows = d1(f"SELECT token_hash, kind, created_at, expires_at FROM password_tokens WHERE user_id = '{uid}'")
+    ok(tok and len(rows) == 1 and rows[0]["token_hash"] == hashlib.sha256(tok.encode()).hexdigest(),
+       "password_tokens stores the SHA-256 of the mailed token")
+    ok(not d1(f"SELECT 1 AS x FROM password_tokens WHERE token_hash = '{tok}' OR id = '{tok}'"), "the plain token is stored nowhere in password_tokens")
+    ok(rows and rows[0]["kind"] == "reset" and rows[0]["expires_at"] - rows[0]["created_at"] == 3_600_000,
+       f"a Forgot password link works for 60 minutes ({rows[0] if rows else None})")
+
+    # ---------- links never use the request's Host ----------
+    before = mail_count(RESET)
+    status = spoofed_post("/api/auth/forgot", {"email": RESET}, "evil.example")
+    if status == 200:
+        m2 = next_mail(RESET, before)
+        link = URL_RE.findall((m2 or {}).get("text") or "")
+        ok(m2 is not None and len(link) == 1 and link[0].startswith(LINK_PREFIX),
+           f"Host: evil.example -> 200 and its link still uses SITE_URL ({link})")
+    else:
+        ok(status == 403, f"Host: evil.example with a matching Origin -> 403 ({status})")
+
+    # ---------- no enumeration ----------
+    clear_limits()
+    t0 = now_ms()
+    before = mail_count(RESET)
+    answers = []
+    for email in (RESET, NOBODY, OFF):
+        r = forgot(anon, email)
+        answers.append((r.status, r.json, r.text, r.headers.get("content-type"), tuple(r.set_cookies)))
+    ok(answers[0][0] == 200 and answers[0][1] == {"ok": True}, f"Forgot password answers 200 {{ok: true}} ({answers[0][:2]})")
+    ok(answers[0] == answers[1] == answers[2], "known, unknown and turned-off emails get the identical answer")
+    ok(next_mail(RESET, before) is not None, "the known active login gets an email")
+    time.sleep(1.5)
+    ok(not mailbox.mails(NOBODY) and not mailbox.mails(OFF), "the unknown and the turned-off email get no email")
+    ok(not d1(f"SELECT 1 AS x FROM password_tokens WHERE user_id = '{off_id}'"), "no link is stored for the turned-off login")
+    audit = {a["target"]: a["n"] for a in d1(
+        f"SELECT target, COUNT(*) AS n FROM audit_log WHERE action = 'password.forgot' AND at >= {t0} GROUP BY target")}
+    ok(all(audit.get(e) == 1 for e in (RESET, NOBODY, OFF)), f"each request is audit-logged as password.forgot ({audit})")
+    r1 = api(anon, "POST", "/api/auth/forgot", {"email": ID_LOGIN})
+    r2 = api(anon, "POST", "/api/auth/forgot", {"email": "e2e.lg.none"})
+    ok(r1.status == 400 and (r1.json or {}).get("reason") == "not-email" and "Super Admin" in (r1.json or {}).get("error", ""),
+       f"a login ID (no @) -> 400 not-email with the Super Admin message ({r1.status} {r1.json})")
+    ok(r2.status == r1.status and r2.json == r1.json, "... the same answer whether that login ID exists or not")
+
+    # ---------- checking a link does not use it up ----------
+    tok = mailbox.token_of(mailbox.mails(RESET)[-1])
+    a = link_check(anon, tok)
+    b = link_check(anon, tok)
+    ok(a.status == 200 and b.status == 200 and a.json == b.json, f"POST /api/auth/link twice -> 200 both times ({a.status} {b.status})")
+    ok((a.json or {}).get("login") == RESET and (a.json or {}).get("name") == "E2E Lg Reset" and (a.json or {}).get("firstTime") is False,
+       f"the link check names the login ({a.json})")
+    ok(d1(f"SELECT COUNT(*) AS n FROM password_tokens WHERE user_id = '{uid}'")[0]["n"] == 1, "the link row is still there")
+    r = set_pw(anon, tok, "Eleven-char")
+    ok(r.status == 400 and "12" in (r.json or {}).get("error", ""), f"set-password with 11 characters -> 400 ({r.status} {r.json})")
+    ok(link_check(anon, tok).status == 200, "... and the link still works")
+
+    # ---------- what a reset does ----------
+    s1, r = login(p, RESET, PW)
+    dev_old = cookie_of(r, "__Host-vk_d")
+    s2, r2 = login(p, RESET, PW)
+    ok(r.status == 200 and r2.status == 200 and dev_old, "the member is signed in on two devices before the reset")
+    now = now_ms()
+    fut = now + 3_600_000
+    lock_keys = [f"login:{RESET}", f"login-all:{RESET}", f"login:{RESET}|203.0.113.9"]
+    d1("INSERT OR REPLACE INTO auth_failures (key, count, first_at, locked_until) VALUES "
+       + ", ".join(f"('{k}', 0, {now}, {fut})" for k in lock_keys))
+    before = mail_count(RESET)
+    t0 = now_ms()
+    r = set_pw(anon, tok, NEW_PW)
+    ok(r.status == 200 and r.json == {"ok": True, "login": RESET}, f"set-password with a good password -> 200 ({r.status} {r.json})")
+    keys = ", ".join(f"'{k}'" for k in lock_keys)
+    ok(d1(f"SELECT key FROM auth_failures WHERE key IN ({keys})") == [], "the member's sign-in locks are cleared")
+    ok(api(s1, "GET", "/api/auth/me", origin=None).status == 401 and api(s2, "GET", "/api/auth/me", origin=None).status == 401,
+       "the member's other admin sessions ended")
+    ok(d1(f"SELECT COUNT(*) AS n FROM sessions WHERE user_id = '{uid}' AND ended_at IS NULL")[0]["n"] == 0, "no open session is left")
+    ok(not d1(f"SELECT 1 AS x FROM password_tokens WHERE user_id = '{uid}'"), "the used link is deleted")
+    rows = d1(f"SELECT user_id, target, detail FROM audit_log WHERE action = 'password.link' AND at >= {t0}")
+    ok(len(rows) == 1 and rows[0]["user_id"] == uid and rows[0]["target"] == uid, f"audit row password.link ({rows})")
+    m = next_mail(RESET, before)
+    ok(m is not None and m["subject"] == "VK Watches: your password was changed" and not URL_RE.search(m["text"] or "")
+       and RESET in (m["text"] or ""), f"a 'your password was changed' email arrives, without a link ({m and m['subject']})")
+    r = set_pw(anon, tok, NEW_PW + "x")
+    ok(r.status == 400 and (r.json or {}).get("reason") == "invalid", f"the same link a second time -> 400 invalid ({r.status} {r.json})")
+    _, r = login(p, RESET, PW)
+    ok(r.status == 401, f"the old password is refused ({r.status})")
+    _, r = login(p, RESET, NEW_PW)
+    dev_new = cookie_of(r, "__Host-vk_d")
+    ok(r.status == 200, f"the new password signs in ({r.status})")
+    d1(f"INSERT OR REPLACE INTO auth_failures (key, count, first_at, locked_until) VALUES ('login-all:{RESET}', 0, {now_ms()}, {now_ms() + 3_600_000})")
+    st, data = login_with_device(p, RESET, NEW_PW, dev_old)
+    ok(st == 429 and (data or {}).get("retryInSeconds", 0) > 600, f"a device cookie from before the reset is not trusted past the cross-IP lock ({st})")
+    st, data = login_with_device(p, RESET, NEW_PW, dev_new)
+    ok(st == 200, f"... while one from after the reset is ({st})")
+    d1(f"DELETE FROM auth_failures WHERE key LIKE 'login%{RESET}%'")
+
+    # ---------- expired link ----------
+    clear_limits()
+    before = mail_count(RESET)
+    forgot(anon, RESET)
+    tok3 = mailbox.token_of(next_mail(RESET, before))
+    d1(f"UPDATE password_tokens SET expires_at = {now_ms() - 1} WHERE user_id = '{uid}'")
+    r = link_check(anon, tok3)
+    ok(r.status == 400 and (r.json or {}).get("reason") == "invalid", f"an expired link -> 400 invalid ({r.status} {r.json})")
+
+    # ---------- only the newest link works ----------
+    clear_limits()
+    before = mail_count(RESET)
+    forgot(anon, RESET)
+    tok4 = mailbox.token_of(next_mail(RESET, before))
+    forgot(anon, RESET)
+    tok5 = mailbox.token_of(next_mail(RESET, before + 1))
+    ok(tok4 and tok5 and tok4 != tok5, "two Forgot password requests send two different links")
+    r4, r5 = link_check(anon, tok4), link_check(anon, tok5)
+    ok(r4.status == 400 and r5.status == 200, f"the first link stops working, the newest works ({r4.status} {r5.status})")
+
+    # ---------- a password change ends open links ----------
+    c, r = login(p, RESET, NEW_PW)
+    r = api(c, "POST", "/api/auth/password", {"current": NEW_PW, "next": NEW_PW2})
+    ok(r.status == 200, f"the member changes their own password ({r.status})")
+    ok(link_check(anon, tok5).status == 400, "... and the open link stops working")
+    clear_limits()
+    before = mail_count(RESET)
+    forgot(anon, RESET)
+    tok6 = mailbox.token_of(next_mail(RESET, before))
+    r = act(sa, "team.password", {"id": uid, "password": PW})
+    ok(r.status == 200, f"the Super Admin sets a new password ({r.status})")
+    ok(link_check(anon, tok6).status == 400, "... and the open link stops working")
+
+    # ---------- rate limits ----------
+    clear_limits()
+    rs = [forgot(anon, RESET) for _ in range(4)]
+    ok([x.status for x in rs[:3]] == [200] * 3 and locked_429(rs[3]),
+       f"the 4th Forgot password for one email within an hour -> 429 ({[x.status for x in rs]} {rs[3].json})")
+    clear_limits()
+    rs = [forgot(anon, NOBODY) for _ in range(4)]
+    ok([x.status for x in rs[:3]] == [200] * 3 and locked_429(rs[3]),
+       f"the same for an email without a login ({[x.status for x in rs]})")
+    clear_limits()
+    rs = [forgot(anon, f"e2e-lg-ip{i}@example.com") for i in range(11)]
+    ok([x.status for x in rs[:10]] == [200] * 10 and locked_429(rs[10]),
+       f"the 11th Forgot password from one IP within an hour -> 429 ({[x.status for x in rs]})")
+    clear_limits()
+    before = mail_count(RESET)
+    forgot(anon, RESET)
+    tok7 = mailbox.token_of(next_mail(RESET, before))
+    bad = "A" * 43
+    rs = [link_check(anon, bad) for _ in range(10)]
+    ok([x.status for x in rs[:9]] == [400] * 9 and rs[9].status == 429, f"10 wrong links from one IP -> locked ({[x.status for x in rs]})")
+    r = link_check(anon, tok7)
+    ok(locked_429(r), f"... then even a good link -> 429 ({r.status} {r.json})")
+    r = set_pw(anon, tok7, NEW_PW)
+    ok(locked_429(r), f"... and set-password -> 429 ({r.status})")
+    clear_limits()
+    ok(link_check(anon, tok7).status == 200, "the lock did not use the good link up")
+
+    # ---------- public daily cap ----------
+    clear_limits()
+    d1("WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 39) "
+       f"INSERT INTO email_log (at, kind, user_id, ok, status) SELECT {now_ms()}, 'reset', 'e2e-cap', 1, 200 FROM n")
+    before = mail_count(RESET)
+    links_before = d1(f"SELECT id FROM password_tokens WHERE user_id = '{uid}'")
+    r = forgot(anon, RESET)
+    ok(r.status == 200 and r.json == {"ok": True}, f"with 40 Forgot password emails today, the answer is the same ({r.status} {r.json})")
+    time.sleep(2)
+    ok(mail_count(RESET) == before, "... but no email is sent")
+    ok(d1(f"SELECT id FROM password_tokens WHERE user_id = '{uid}'") == links_before, "... and no new link is stored")
+    d1("DELETE FROM email_log WHERE user_id = 'e2e-cap'")
+
+    # ---------- cron clean-up (daily run, 20:00-20:14 UTC) ----------
+    now = now_ms()
+    d1(
+        f"DELETE FROM password_tokens WHERE user_id = '{uid}'; "
+        "INSERT INTO password_tokens (id, token_hash, user_id, kind, created_at, expires_at) VALUES "
+        f"('e2e-lg-tok-old', 'e2e-lg-hash-old', '{uid}', 'reset', {now - 7_200_000}, {now - 1000}), "
+        f"('e2e-lg-tok-new', 'e2e-lg-hash-new', '{uid}', 'reset', {now}, {now + 3_600_000}); "
+        "INSERT INTO email_log (at, kind, user_id, ok, status) VALUES "
+        f"({now - 31 * DAY}, 'reset', 'e2e-cap', 1, 200), ({now - DAY}, 'reset', 'e2e-cap', 1, 200)"
+    )
+    at = int(time.time() // 86400 * 86400 + 20 * 3600 + 300) * 1000
+    r = api(anon, "GET", f"/cdn-cgi/local/scheduled?cron=*/15+*+*+*+*&time={at}", origin=None)
+    ok(r.status == 200, f"the 20:05 UTC cron run ({r.status})")
+    for _ in range(5):
+        left = d1("SELECT id FROM password_tokens WHERE id LIKE 'e2e-lg-tok-%' ORDER BY id")
+        if left == [{"id": "e2e-lg-tok-new"}]:
+            break
+        time.sleep(1)
+    ok(left == [{"id": "e2e-lg-tok-new"}], f"the cron deletes the expired link row and keeps the fresh one ({left})")
+    logs = d1("SELECT at FROM email_log WHERE user_id = 'e2e-cap' ORDER BY at")
+    ok(logs == [{"at": now - DAY}], f"the cron deletes email_log rows older than 30 days ({logs})")
+
+    links = [u for x in mailbox.mails() for u in URL_RE.findall(x["text"] or "")]
+    ok(links and all(u.startswith(LINK_PREFIX) for u in links), f"every link mailed in this run starts with {LINK_PREFIX} ({len(links)} links)")
+    ok(all(x["to"] and all(t.endswith("@example.com") for t in x["to"]) for x in mailbox.mails()), "every email went to an @example.com address")
+    cleanup()
+
+
+PARTS = {"security": security, "reset": reset}
 
 if PART not in PARTS:
     print(f"Unknown part {PART!r}. Use one of: {', '.join(PARTS)}")

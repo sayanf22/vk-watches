@@ -25,7 +25,7 @@ import { Tx, VER } from "../tx";
 import { bool, str } from "../validate";
 
 const WRONG = "Wrong login ID or password.";
-const tooMany = (seconds: number) =>
+export const tooMany = (seconds: number) =>
   new ApiError(429, `Too many tries. Wait ${seconds} seconds and try again.`, { retryInSeconds: seconds });
 
 interface UserRow {
@@ -209,6 +209,8 @@ async function password(req: Request, env: Env): Promise<Response> {
     );
   }
   tx.add("DELETE FROM auth_failures WHERE key = ?1", kLogin);
+  // A password change ends any open email link.
+  tx.add("DELETE FROM password_tokens WHERE user_id = ?1", a.userId);
   tx.audit({ userId: a.userId, byLine: a.byLine }, "password.change", a.userId, { logoutOthers }, ip);
   await tx.run();
   // This browser stays trusted under the new password; every other device cookie stops counting.
