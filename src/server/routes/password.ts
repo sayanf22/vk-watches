@@ -4,12 +4,13 @@
  *   POST /api/auth/link          is this link still good? (never uses it up, so mail scanners can't burn it)
  *   POST /api/auth/set-password  sets a new password with a link (single use)
  * Links: see links.ts. Limits: forgot:<email>, forgot-ip:<ip>, link-ip:<ip> (limits.ts) plus the
- * LOGIN_LIMIT binding, and the daily email caps (email.ts).
+ * LOGIN_LIMIT binding, and the daily email caps (email.ts), including 3 Forgot password emails per
+ * login in 24 hours.
  */
 import { ROLE_LABEL, isEmailLogin, LINK_MS, PASSWORD_MIN } from "../../lib/admin/model";
 import type { Ctx, Env } from "../cf";
 import { hashPassword } from "../crypto";
-import { emailReady, MAIL_CAPS, mailsToday, sendMail } from "../email";
+import { emailReady, MAIL_CAPS, mailsToday, resetsToday, sendMail } from "../email";
 import { ApiError, clientIp, clientKey, json, readJson } from "../http";
 import { check, COUNT_SQL, countParams, fail, LOCKS, rate } from "../limits";
 import { changedMail, clearLoginLocks, findLink, linkUrl, newLink, resetMail } from "../links";
@@ -40,16 +41,23 @@ async function forgot(req: Request, env: Env, ctx: Ctx): Promise<Response> {
   if (locked) throw tooMany(locked);
   if (!emailReady(env)) throw new ApiError(503, NO_EMAIL);
 
-  const [user, sent] = await Promise.all([
+  const [user, sent, mine] = await Promise.all([
     env.DB.prepare("SELECT id, name, login, role, active FROM users WHERE login = ?1")
       .bind(email)
       .first<{ id: string; name: string; login: string; role: AdminRole; active: number }>(),
     mailsToday(env.DB, now),
+    resetsToday(env.DB, email, now),
   ]);
-  const mail = !!user && user.active === 1 && sent.total < MAIL_CAPS.dayTotal && sent.pub < MAIL_CAPS.dayPublic;
+  const mail =
+    !!user &&
+    user.active === 1 &&
+    sent.total < MAIL_CAPS.dayTotal &&
+    sent.pub < MAIL_CAPS.dayPublic &&
+    mine < MAIL_CAPS.dayResetPerLogin;
 
   // Same batch for every email (two counters and one audit row); the link rows only for a login that
-  // is on, while today's emails are under the caps. The answer never says which case it was.
+  // is on, while today's emails are under the caps (all, public, and 3 for this login). The answer
+  // never says which case it was.
   const tx = new Tx(env.DB);
   tx.add(COUNT_SQL, ...countParams(kIp, LOCKS.forgotIp, now));
   tx.add(COUNT_SQL, ...countParams(kEmail, LOCKS.forgot, now));

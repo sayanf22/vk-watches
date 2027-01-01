@@ -90,13 +90,13 @@ function EmailView() {
     <div className="demo-pop w-[330px] overflow-hidden rounded-[12px] bg-white text-ink shadow-2xl">
       <div className="border-b border-line px-3 py-2">
         <p className="text-[9.5px] font-extrabold">VK Watches: set a new password</p>
-        <p className="mt-0.5 text-[6.5px] font-semibold text-slate">From VK Watches &lt;no-reply@vkwatches.in&gt; Ã‚Â· to {EMAIL}</p>
+        <p className="mt-0.5 text-[6.5px] font-semibold text-slate">From VK Watches &lt;no-reply@vkwatches.in&gt; · to {EMAIL}</p>
       </div>
       <div className="flex flex-col gap-1.5 px-3 py-2.5 text-[7.5px] leading-snug">
         <p>Hello Ravi,</p>
         <p>Someone asked to set a new password for your VK Watches login {EMAIL}.</p>
         <p>Open this link to choose a new password:</p>
-        <p data-demo="mail-link" className="w-max font-semibold text-[#2b5fb3] underline">https://vkwatches.in/vk-admin#set=Ã¢â‚¬Â¦</p>
+        <p data-demo="mail-link" className="w-max font-semibold text-[#2b5fb3] underline">https://vkwatches.in/vk-admin#set=…</p>
         <p>The link works once. It stops working after 60 minutes.</p>
         <p className="text-slate">If you didn&apos;t ask for this, ignore this email. Your password stays as it is.</p>
         <p className="font-semibold">VK Watches</p>
@@ -140,9 +140,9 @@ function ForgotScreen({ s }: { s: S }) {
           <p className="mt-0.5 text-[7px] text-mist">
             Login: <span className="font-semibold text-paper">{EMAIL}</span>
           </p>
-          <Input id="set-pw" label="New password" value={s.pw ? "Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢" : ""} placeholder="New password" focus={!s.pw} />
+          <Input id="set-pw" label="New password" value={s.pw ? "••••••••••••••" : ""} placeholder="New password" focus={!s.pw} />
           <p className="mt-0.5 text-[6.5px] text-slate">At least 12 characters.</p>
-          <Input label="New password again" value={s.pw ? "Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢" : ""} placeholder="New password again" />
+          <Input label="New password again" value={s.pw ? "••••••••••••••" : ""} placeholder="New password again" />
           <Primary id="save-pw">Save password</Primary>
         </Card>
       );

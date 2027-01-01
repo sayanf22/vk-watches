@@ -14,6 +14,8 @@
     send a new invite and the first link stops working; the new link in another browser shows
     "Welcome, {name}", the password is set and they sign in; after a reload the row shows
     "Invite used"; "Send reset link" (two taps) -> toast and email. Screenshots at 1440 and 390.
+    That reset link, opened in the browser where the Super Admin is signed in, still shows
+    "Password saved..." (no jump to the Super Admin's Home), then the member signs in there.
 Emails go only to the in-process mailbox (mailbox.py, 127.0.0.1:9125): start the server with the
 email --var flags (e2e/README.md). Records console and page errors; all must be zero.
 Works on any local database: it resets the Super Admin to the first-login secret and removes its
@@ -293,6 +295,7 @@ def online(b):
 INVITEE = "e2e-lgui-invite@example.com"
 INVITEE_NAME = "E2E Lgui Invite"
 INVITE_PW = "E2e-Logins-Ui-Inv-3"
+INVITE_PW2 = "E2e-Logins-Ui-Inv-4"
 
 
 def toast_locator(pg, text):
@@ -457,6 +460,7 @@ def invites(p, b):
     ok(toast_seen(pg, f"Reset link sent to {INVITEE}"), f"'Send reset link' (two taps) -> toast 'Reset link sent to {INVITEE}'")
     got = mailbox.wait_for(INVITEE, before + 1, 10)
     ok(len(got) == before + 1 and got[-1]["subject"] == "VK Watches: set a new password", "... and the reset link email arrives")
+    tok3 = mailbox.token_of(got[-1]) if len(got) > before else None
     for w, h in ((390, 844), (360, 780)):
         pg.set_viewport_size({"width": w, "height": h})
         time.sleep(0.5)
@@ -467,6 +471,30 @@ def invites(p, b):
         ok(widths and min(widths) >= 200, f"{w}px: every row's name and login get at least 200 px ({widths})")
         shot(pg, f"team-{w}")
     ok(not watch.errors, f"Team logins: no console or page errors {watch.errors[:3]}")
+
+    # ---------- the reset link opened in a browser where the Super Admin is signed in ----------
+    pg3 = c.new_page()
+    watch3 = Watch(pg3)
+    pg3.goto(BASE + "/vk-admin#set=" + (tok3 or ""), wait_until="load")
+    try:
+        pg3.wait_for_selector("#set-pw", timeout=20000)
+        ok(True, "with the Super Admin signed in, the link still opens the set-password screen")
+    except Exception:
+        ok(False, f"with the Super Admin signed in, the link still opens the set-password screen ({h1(pg3)} {pg3.url})")
+    pg3.fill("#set-pw", INVITE_PW2)
+    pg3.fill("#set-pw2", INVITE_PW2)
+    pg3.get_by_role("button", name="Save password").click()
+    try:
+        pg3.get_by_text(SAVED).wait_for(timeout=10000)
+        ok(True, f"saving shows '{SAVED}'")
+    except Exception:
+        ok(False, f"saving shows '{SAVED}' ({h1(pg3)} {pg3.url})")
+    time.sleep(1.5)
+    ok(pg3.url.rstrip("/").endswith("/vk-admin") and h1(pg3) == "Sign in" and pg3.get_by_text(SAVED).count() == 1,
+       f"... and stays there instead of opening the Super Admin's Home ({pg3.url} {h1(pg3)})")
+    ok(pg3.input_value("#admin-id") == INVITEE, "... with the member's login filled in")
+    ok(submit_sign_in(pg3, INVITE_PW2), "signing in there with the new password opens Home")
+    ok(not watch3.errors, f"link page with another admin signed in: no console or page errors {watch3.errors[:3]}")
     c.close()
 
 

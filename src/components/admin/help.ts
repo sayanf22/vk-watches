@@ -312,6 +312,7 @@ export const HELP: Record<string, PageHelpContent> = {
       "A link the Super Admin sends you (an invite or Send reset link) works the same way, for 3 days.",
       "Asked for a link twice? Only the newest link works.",
       "After 3 requests in an hour, wait an hour before asking again.",
+      "One email gets at most 3 links a day. No email after that? Ask the Super Admin to send you a reset link.",
     ],
   },
   help: {

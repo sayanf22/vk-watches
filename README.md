@@ -74,7 +74,9 @@ The Worker sends a few plain-text emails (no HTML, no tracking images) from
 reset links the Super Admin sends from Team logins (3 days), and a "your password was changed"
 notice. Links look like `<SITE_URL>/vk-admin#set=<token>`; they work once, only the newest one works,
 and only a hash of the token is stored. To stay inside Resend's free 100 a day, the Worker sends at
-most 80 emails in 24 hours, 40 of them from Forgot password; each email is counted in `email_log`.
+most 80 emails in 24 hours, 40 of them from Forgot password, and at most 3 Forgot password emails to
+one login in 24 hours (so nobody can use up the 40 by asking for one address); each email is counted
+in `email_log`.
 Without `RESEND_API_KEY` or a valid `https:` `SITE_URL`, Forgot password and invites answer "Email is
 not set up yet". Local tests never email anyone: they send to a mailbox inside the test process
 (see [e2e/README.md](e2e/README.md)). `scripts/resend-check.mjs` checks a key;

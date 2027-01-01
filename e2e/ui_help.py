@@ -14,6 +14,7 @@ Signed out, at 1440, 390 and 360 px: /vk-admin -> Forgot password? -> How it wor
 Forgot password video (stepped through) and its steps, with no sideways scroll.
 As a customer: enters with a code, opens "How it works" in the catalogue and steps through it.
 Records console errors, page errors and failed tutorial images; all must be zero.
+Also checks that no text file under src/ and no replay step has double-encoded UTF-8 (mojibake).
 
 Works on any local database: it resets the Super Admin to the first-login secret and reuses or
 re-creates its own logins.
@@ -22,7 +23,7 @@ import os
 import re
 import time
 
-from lib import BASE, api, browser, context, d1, dev_var, finish, ok, request_context, sync_playwright
+from lib import BASE, ROOT, api, browser, context, d1, dev_var, finish, ok, request_context, sync_playwright
 
 SUPER = "vkwatches8@gmail.com"
 INITIAL = dev_var("SUPER_ADMIN_INITIAL_PASSWORD")
@@ -52,6 +53,10 @@ TITLES = {
 MONEY_TABS = [("Records", "money-records"), ("Stats", "money-stats"), ("Accounts", "money-accounts"), ("Budget", "money-budget"), ("Repeat", "money-repeat")]
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 CAPTION = re.compile(r"^\s*(\d+)/(\d+)")
+# UTF-8 read as Windows-1252 and saved again: U+00C2 U+00B7 for a middle dot, U+00C3 U+00A2 ... for a bullet.
+MOJIBAKE = re.compile("[\u00c2\u00c3][\u0080-\u00bf\u0152-\u0192\u02c6-\u02dc\u2013-\u2122]")
+TEXT_FILES = (".ts", ".tsx", ".js", ".mjs", ".css", ".json", ".md")
+GARBLED = []  # replay steps whose text had MOJIBAKE (checked once at the end)
 
 
 def act(ctx, type_, input_=None):
@@ -118,10 +123,39 @@ def step_through(root, all_steps=True):
     screen.click()
     time.sleep(0.25)
     k, n = caption(root)
+    garbled(root)
     nxt = root.get_by_role("button", name="Next step")
     for _ in range(max(0, (n - k) if all_steps else min(1, n - k))):
         nxt.click()
+        garbled(root)
     return caption(root)
+
+
+def garbled(root):
+    """Notes a replay step whose text has double-encoded characters."""
+    text = root.inner_text()
+    if MOJIBAKE.search(text):
+        GARBLED.append(f"{root.get_by_role('img', name=re.compile(r'walkthrough$')).first.get_attribute('aria-label')}: "
+                       f"{MOJIBAKE.search(text).group(0)!r} in {text[:80]!r}")
+
+
+def source_encoding():
+    """Every text file under src/ is UTF-8 without double-encoded characters."""
+    bad = []
+    for folder, _, files in os.walk(os.path.join(ROOT, "src")):
+        for name in files:
+            if not name.endswith(TEXT_FILES):
+                continue
+            path = os.path.join(folder, name)
+            rel = os.path.relpath(path, ROOT)
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    lines = fh.read().splitlines()
+            except UnicodeDecodeError:
+                bad.append(f"{rel}: not UTF-8")
+                continue
+            bad += [f"{rel}:{i}" for i, line in enumerate(lines, 1) if MOJIBAKE.search(line)]
+    ok(not bad, f"no double-encoded UTF-8 characters in any text file under src/ {bad[:5]}")
 
 
 def players(scope):
@@ -335,6 +369,7 @@ def customer(p):
 
 
 def main():
+    source_encoding()
     d1("UPDATE users SET pass_hash = NULL WHERE id = 'super'; DELETE FROM auth_failures")
     with sync_playwright() as p:
         sa, r = login_api(p, SUPER, INITIAL)
@@ -346,6 +381,7 @@ def main():
         admin_role(p, "accounts", ACCOUNTS, PW)
         signed_out_forgot(p)
         customer(p)
+    ok(not GARBLED, f"no replay step shows double-encoded characters {GARBLED[:3]}")
     finish()
 
 

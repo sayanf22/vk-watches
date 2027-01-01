@@ -10,7 +10,8 @@ Parts:
   reset     Forgot password and email links: the email (sender, text only, one link on SITE_URL),
             no account enumeration, hashed single-use links, what a reset does (password, sessions,
             locks, audit, "password changed" email, device cookie), expiry, newest link wins,
-            password changes end links, rate limits, the public daily cap and the cron clean-up;
+            password changes end links, rate limits, the public daily cap, at most 3 Forgot
+            password emails per login in 24 hours, and the cron clean-up;
             scripts/resend-last-link.mjs (the live-check helper) against the local mailbox.
   invite    Super Admin invites and links: team.create with invite (no password, 72-hour link, the
             invite email, can't sign in before), the link's first-time answer, setting the password
@@ -263,6 +264,7 @@ def security(p):
 RESET = "e2e-lg-reset@example.com"
 OFF = "e2e-lg-off@example.com"
 NOBODY = "e2e-lg-nobody@example.com"
+OTHER = "e2e-lg-other@example.com"
 NEW_PW = "E2e-Logins-New-2"
 NEW_PW2 = "E2e-Logins-New-3"
 SITE = "https://localhost:8787"  # the --var SITE_URL the server was started with
@@ -304,7 +306,10 @@ def locked_429(r, at_least=600):
 
 
 def clear_limits():
-    d1("DELETE FROM auth_failures WHERE key LIKE 'forgot%' OR key LIKE 'link%'")
+    """Clears the Forgot password and link counters, and the test logins' Forgot password emails in
+    email_log (one login gets at most 3 a day), so each section starts from zero."""
+    d1("DELETE FROM auth_failures WHERE key LIKE 'forgot%' OR key LIKE 'link%'; "
+       "DELETE FROM email_log WHERE kind = 'reset' AND user_id IN (SELECT id FROM users WHERE login LIKE 'e2e-lg%')")
 
 
 def cookie_of(res, name):
@@ -577,6 +582,34 @@ def reset(p):
     ok(mail_count(RESET) == before, "... but no email is sent")
     ok(d1(f"SELECT id FROM password_tokens WHERE user_id = '{uid}'") == links_before, "... and no new link is stored")
     d1("DELETE FROM email_log WHERE user_id = 'e2e-cap'")
+
+    # ---------- one login: at most 3 Forgot password emails in 24 hours ----------
+    r = act(sa, "team.create", {"name": "E2E Lg Other", "login": OTHER, "role": "staff", "password": PW})
+    ok(r.status == 200, f"second staff login {OTHER} made ({r.status})")
+    clear_limits()
+    before = mail_count(RESET)
+    rs = [forgot(anon, RESET) for _ in range(3)]
+    got = mailbox.wait_for(RESET, before + 3, 10)
+    ok([x.status for x in rs] == [200] * 3 and len(got) == before + 3,
+       f"3 Forgot password requests for one login send 3 emails ({[x.status for x in rs]} {len(got) - before})")
+    time.sleep(1)  # each email_log row is written right after its send
+    n = d1(f"SELECT COUNT(*) AS n FROM email_log WHERE kind = 'reset' AND user_id = '{uid}'")[0]["n"]
+    ok(n == 3, f"email_log holds 3 Forgot password emails for that login ({n})")
+    d1("DELETE FROM auth_failures WHERE key LIKE 'forgot%'")  # past the hourly lock, same 24 hours
+    links_before = d1(f"SELECT id FROM password_tokens WHERE user_id = '{uid}'")
+    r = forgot(anon, RESET)
+    ok(r.status == 200 and r.json == {"ok": True}, f"the 4th request in 24 hours gets the same answer ({r.status} {r.json})")
+    time.sleep(2)
+    ok(mail_count(RESET) == before + 3, f"... but no email is sent ({mail_count(RESET) - before})")
+    ok(d1(f"SELECT id FROM password_tokens WHERE user_id = '{uid}'") == links_before, "... and no new link is stored")
+    other_before = mail_count(OTHER)
+    r = forgot(anon, OTHER)
+    ok(r.status == 200 and next_mail(OTHER, other_before) is not None, f"another login still gets its email ({r.status})")
+    d1(f"UPDATE email_log SET at = at - {DAY} WHERE kind = 'reset' AND user_id = '{uid}'; "
+       "DELETE FROM auth_failures WHERE key LIKE 'forgot%'")
+    r = forgot(anon, RESET)
+    ok(r.status == 200 and next_mail(RESET, before + 3) is not None,
+       f"once those 3 are more than 24 hours old, the login gets an email again ({r.status})")
 
     # ---------- cron clean-up (daily run, 20:00-20:14 UTC) ----------
     now = now_ms()

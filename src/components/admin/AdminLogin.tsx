@@ -50,10 +50,11 @@ export function AdminLogin() {
   const [note, setNote] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState("");
 
-  // Signed in already: go to Home, unless an email link is open on this page.
+  // Signed in already: go to Home, unless an email link is open on this page, or the "Password saved"
+  // note is showing (another admin may be signed in on this browser; signing in clears the note).
   useEffect(() => {
-    if (session && !linkToken) router.replace(`${ADMIN_BASE}/home`);
-  }, [session, linkToken, router]);
+    if (session && !linkToken && !note) router.replace(`${ADMIN_BASE}/home`);
+  }, [session, linkToken, note, router]);
 
   const toSignIn = () => {
     clearLinkToken();
@@ -98,7 +99,7 @@ export function AdminLogin() {
   } else if (mode === "sent") {
     screen = <Sent email={sentTo} onBack={toSignIn} />;
   } else {
-    screen = <SignInForm id={id} setId={setId} note={note} onForgot={toForgot} />;
+    screen = <SignInForm id={id} setId={setId} note={note} onForgot={toForgot} onSignedIn={() => setNote(null)} />;
   }
 
   return (
@@ -170,7 +171,19 @@ function PasswordBox(props: {
   );
 }
 
-function SignInForm({ id, setId, note, onForgot }: { id: string; setId: (v: string) => void; note: string | null; onForgot: () => void }) {
+function SignInForm({
+  id,
+  setId,
+  note,
+  onForgot,
+  onSignedIn,
+}: {
+  id: string;
+  setId: (v: string) => void;
+  note: string | null;
+  onForgot: () => void;
+  onSignedIn: () => void;
+}) {
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,6 +198,7 @@ function SignInForm({ id, setId, note, onForgot }: { id: string; setId: (v: stri
     const r = await signIn(id, pw);
     setBusy(false);
     if (!r.ok) setError(r.error);
+    else onSignedIn();
   }
 
   return (

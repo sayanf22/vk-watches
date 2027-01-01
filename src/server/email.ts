@@ -12,9 +12,10 @@ const DAY_MS = 86_400_000;
 
 /**
  * Resend Free allows 100 emails a day and 3,000 a month. At most 80 in any 24 hours
- * (80 x 31 = 2,480), and at most 40 of them from the public Forgot password.
+ * (80 x 31 = 2,480), and at most 40 of them from the public Forgot password. One login gets at
+ * most 3 Forgot password emails in 24 hours, so requests for one known address can't use up the 40.
  */
-export const MAIL_CAPS = { dayTotal: 80, dayPublic: 40 } as const;
+export const MAIL_CAPS = { dayTotal: 80, dayPublic: 40, dayResetPerLogin: 3 } as const;
 
 export type MailKind = "reset" | "invite" | "link" | "changed";
 
@@ -63,6 +64,18 @@ export async function mailsToday(db: D1Database, now: number): Promise<{ total: 
     .bind(now - DAY_MS)
     .first<{ total: number; pub: number }>();
   return { total: row?.total ?? 0, pub: row?.pub ?? 0 };
+}
+
+/** Forgot password emails tried in the last 24 hours for the login with this email (0 if there is none). */
+export async function resetsToday(db: D1Database, login: string, now: number): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM email_log
+       WHERE at > ?1 AND kind = 'reset' AND user_id = (SELECT id FROM users WHERE login = ?2)`,
+    )
+    .bind(now - DAY_MS, login)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
 }
 
 /**
