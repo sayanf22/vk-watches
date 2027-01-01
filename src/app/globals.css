@@ -140,7 +140,48 @@ html:has(dialog[open]) { overflow: hidden; }
   .admin-dialog[open] { animation: rise 260ms cubic-bezier(.2,.7,.2,1) both; }
 }
 
+/* Catalogue hero. transform/opacity only. */
+.hero-slide { will-change: transform, opacity; }
+.hero-slide[data-state="hidden"] { visibility: hidden; }
+.hero-slide[data-state="in-next"] { z-index: 2; animation: hero-in-next 900ms cubic-bezier(.7,0,.2,1) both; }
+.hero-slide[data-state="in-prev"] { z-index: 2; animation: hero-in-prev 900ms cubic-bezier(.7,0,.2,1) both; }
+.hero-slide[data-state="out-next"] { z-index: 1; animation: hero-out-next 900ms cubic-bezier(.7,0,.2,1) both; }
+.hero-slide[data-state="out-prev"] { z-index: 1; animation: hero-out-prev 900ms cubic-bezier(.7,0,.2,1) both; }
+@keyframes hero-in-next { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes hero-in-prev { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes hero-out-next { from { transform: none; opacity: 1; } to { transform: translateX(-30%); opacity: .25; } }
+@keyframes hero-out-prev { from { transform: none; opacity: 1; } to { transform: translateX(30%); opacity: .25; } }
+.hero-drift { animation: hero-drift 7s cubic-bezier(.2,.6,.3,1) both; }
+@keyframes hero-drift { from { transform: scale(1.08); } to { transform: scale(1); } }
+.hero-line { animation: hero-line 800ms cubic-bezier(.2,.8,.2,1) both; }
+@keyframes hero-line { from { transform: translateY(105%); } to { transform: none; } }
+.hero-fade { animation: rise 600ms cubic-bezier(.2,.7,.2,1) both; }
+.hero-progress { width: 100%; transform-origin: left; animation: hero-progress linear both; }
+@keyframes hero-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.hero-thumb { animation: demo-fade 500ms ease both; }
+.hero-arrow:active .hero-arrow-icon { transform: scale(.82); }
+.hero-arrow-icon { transition: transform 160ms ease; }
+
+/* Access page */
+.gate-rise { animation: rise 700ms cubic-bezier(.2,.7,.2,1) both; }
+.gate-panel { animation: gate-panel 1100ms cubic-bezier(.7,0,.2,1) both; }
+@keyframes gate-panel { from { transform: translateX(12%); opacity: 0; } to { transform: none; opacity: 1; } }
+.gate-photo { animation: hero-drift 9s cubic-bezier(.2,.6,.3,1) both; }
+
+/* Sections and cards rise into view while scrolling (browsers without scroll timelines show them at once). */
+@supports (animation-timeline: view()) {
+  .reveal {
+    animation: reveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 40%;
+  }
+}
+@keyframes reveal { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .hero-slide[data-state], .hero-drift, .hero-line, .hero-fade, .hero-thumb, .reveal,
+  .gate-rise, .gate-panel, .gate-photo { animation: none; }
+  .hero-slide[data-state^="out"] { visibility: hidden; }
   .animate-sweep, .animate-rise, .animate-pulse-ring,
   .sheet-dialog[open], .admin-dialog[open], .drawer-dialog[open], .list-dialog[open],
   .demo-in, .demo-pop, .demo-fade, .demo-tap .demo-ring { animation: none; }

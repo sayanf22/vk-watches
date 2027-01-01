@@ -51,7 +51,7 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
     <div className="flex flex-col gap-3">
       <div
         data-gallery-frame
-        className="relative aspect-square w-full overflow-hidden rounded-[1.5rem] bg-ink-3"
+        className="relative aspect-square w-full overflow-hidden bg-ink-3"
         style={{ touchAction: "pan-y" }}
         onPointerDown={(e) => (startX.current = e.clientX)}
         onPointerUp={(e) => {
@@ -91,7 +91,7 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
               aria-selected={i === index}
               aria-label={`Show photo ${i + 1}`}
               onClick={() => go(i, i > index ? 1 : -1)}
-              className={`size-16 overflow-hidden rounded-xl border-2 transition-[border-color,opacity] sm:size-20 ${
+              className={`size-16 overflow-hidden border-2 transition-[border-color,opacity] sm:size-20 ${
                 i === index ? "border-sky" : "border-transparent opacity-60 hover:opacity-100"
               }`}
             >
