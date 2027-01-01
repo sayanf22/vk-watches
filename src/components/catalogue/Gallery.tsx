@@ -51,7 +51,7 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
     <div className="flex flex-col gap-3">
       <div
         data-gallery-frame
-        className="relative aspect-square w-full overflow-hidden bg-ink-3"
+        className="relative aspect-square w-full overflow-hidden rounded-[1.5rem] bg-ink-3 shadow-[0_50px_100px_-30px_rgba(0,0,0,0.85)] ring-1 ring-white/10 lg:rounded-[1.75rem]"
         style={{ touchAction: "pan-y" }}
         onPointerDown={(e) => (startX.current = e.clientX)}
         onPointerUp={(e) => {
@@ -74,7 +74,7 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
           <>
             <ArrowButton side="left" onClick={() => go(index - 1, -1)} />
             <ArrowButton side="right" onClick={() => go(index + 1, 1)} />
-            <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-ink/85 px-3 py-1 text-xs font-bold text-paper">
+            <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-ink/70 px-3 py-1 text-xs font-bold text-white backdrop-blur-sm">
               {index + 1} / {photos.length}
             </span>
           </>
@@ -82,7 +82,7 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
       </div>
 
       {many && (
-        <div className="flex gap-2" role="tablist" aria-label="Photos">
+        <div data-stage-fade className="no-scrollbar -m-1 flex justify-center gap-2.5 overflow-x-auto p-1" role="tablist" aria-label="Photos">
           {photos.map((ph, i) => (
             <button
               key={ph.src}
@@ -91,8 +91,8 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
               aria-selected={i === index}
               aria-label={`Show photo ${i + 1}`}
               onClick={() => go(i, i > index ? 1 : -1)}
-              className={`size-16 overflow-hidden border-2 transition-[border-color,opacity] sm:size-20 ${
-                i === index ? "border-royal" : "border-transparent opacity-60 hover:opacity-100"
+              className={`size-14 shrink-0 overflow-hidden rounded-xl ring-2 transition-[transform,opacity,box-shadow] duration-300 active:scale-90 sm:size-18 ${
+                i === index ? "-translate-y-0.5 ring-white" : "opacity-55 ring-transparent hover:opacity-100"
               }`}
             >
               <ProductPhoto photo={ph} className="size-full" />
@@ -111,7 +111,7 @@ function ArrowButton({ side, onClick }: { side: "left" | "right"; onClick: () =>
       type="button"
       onClick={onClick}
       aria-label={side === "left" ? "Previous photo" : "Next photo"}
-      className={`group/arrow absolute top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-ink/85 text-paper transition-colors hover:bg-ink ${
+      className={`group/arrow absolute top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-ink/60 text-white ring-1 ring-white/20 backdrop-blur-md transition-[background-color,scale] duration-300 hover:bg-royal active:scale-90 ${
         side === "left" ? "left-3" : "right-3"
       }`}
     >

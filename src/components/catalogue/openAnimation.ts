@@ -1,25 +1,29 @@
 /**
- * Product window motion (Web Animations API, transform/opacity only).
+ * Product window motion (Web Animations API).
  *
- * Open: the tapped card's photo flies to the big photo spot while the window
- * surface and backdrop fade in, then the details rise in one after another.
- * Close: the reverse. The details fade, the big photo flies back into its card
- * (when the card is on screen) and the window and backdrop fade out. The dialog
- * is closed while it is still invisible, so it never flashes back before closing.
- * The flying copy is position:fixed inside the dialog, so the dialog's clipped box
- * doesn't cut it off mid-flight.
+ * Open: the blue stage grows out of the tapped card, the card's photo flies to the big photo
+ * spot, then the details panel slides in (from the right on large screens, from below on
+ * phones) and its lines rise one after another.
+ * Close: the reverse. The panel slides away, the stage shrinks back into the card and the
+ * photo flies home. The dialog is closed only once it is invisible, so it never flashes.
+ * The flying copy is position:fixed inside the dialog, so nothing cuts it off mid-flight.
  */
 const EASE = "cubic-bezier(.2,.8,.2,1)";
-const EASE_IN = "cubic-bezier(.5,0,.75,0)";
-const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const GLIDE = "cubic-bezier(.22,.9,.24,1)";
+const WIPE = "cubic-bezier(.76,0,.2,1)";
+const LEAVE = "cubic-bezier(.55,0,.75,.2)";
+const FULL = "inset(0px 0px 0px 0px round 0px)";
 
-function backdrop(d: HTMLDialogElement, from: number, to: number, ms: number, easing = "ease") {
-  try {
-    return d.animate([{ opacity: from }, { opacity: to }], { duration: ms, easing, pseudoElement: "::backdrop", fill: "forwards" });
-  } catch {
-    return null; // older browsers: no backdrop animation
-  }
-}
+const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const wide = () => window.matchMedia("(min-width: 1024px)").matches;
+
+/** clip-path that cuts the full-screen stage down to a card's rectangle. */
+const clipTo = (r: DOMRect) =>
+  `inset(${Math.max(0, r.top)}px ${Math.max(0, window.innerWidth - r.right)}px ${Math.max(0, window.innerHeight - r.bottom)}px ${Math.max(0, r.left)}px round 22px)`;
+
+const panelAway = () =>
+  wide() ? { transform: "translateX(104%)" } : { transform: "translateY(72px)", opacity: 0 };
+const panelHome = () => (wide() ? { transform: "none" } : { transform: "none", opacity: 1 });
 
 function flyer(d: HTMLDialogElement, src: string, at: DOMRect) {
   const img = document.createElement("img");
@@ -33,6 +37,8 @@ function flyer(d: HTMLDialogElement, src: string, at: DOMRect) {
     width: `${at.width}px`,
     height: `${at.height}px`,
     objectFit: "cover",
+    borderRadius: "1.75rem",
+    boxShadow: "0 50px 100px -30px rgba(0,0,0,.85)",
     zIndex: "100",
     pointerEvents: "none",
     transformOrigin: "top left",
@@ -49,38 +55,48 @@ const toward = (from: DOMRect, to: DOMRect) =>
 const onScreen = (r: DOMRect | null): r is DOMRect =>
   !!r && r.width > 0 && r.bottom > r.height / 2 && r.top < window.innerHeight - r.height / 2;
 
+const all = (d: HTMLDialogElement, selector: string) => Array.from(d.querySelectorAll<HTMLElement>(selector));
+
 export function animateOpen(d: HTMLDialogElement, from: DOMRect | null, photoSrc: string | undefined) {
   if (reduced()) return;
+  const wipe = d.querySelector<HTMLElement>("[data-wipe]");
   const frame = d.querySelector<HTMLElement>("[data-gallery-frame]");
-  const details = Array.from(d.querySelectorAll<HTMLElement>("[data-rise]"));
-  backdrop(d, 0, 1, 320);
+  const fromCard = !!from && from.width > 0;
 
-  details.forEach((el, i) =>
+  if (fromCard) wipe?.animate([{ clipPath: clipTo(from) }, { clipPath: FULL }], { duration: 660, easing: WIPE });
+  else wipe?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320 });
+
+  all(d, "[data-panel]").forEach((el) =>
+    el.animate([panelAway(), panelHome()], { duration: 700, delay: fromCard ? 300 : 80, easing: GLIDE, fill: "backwards" }),
+  );
+  all(d, "[data-stage-fade]").forEach((el) =>
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, delay: fromCard ? 440 : 120, fill: "backwards" }),
+  );
+  all(d, "[data-rise]").forEach((el, i) =>
     el.animate(
       [
-        { opacity: 0, transform: "translateY(14px)" },
+        { opacity: 0, transform: "translateY(20px)" },
         { opacity: 1, transform: "none" },
       ],
-      { duration: 420, delay: (from ? 160 : 60) + i * 45, easing: EASE, fill: "backwards" },
+      { duration: 560, delay: (fromCard ? 480 : 160) + i * 55, easing: EASE, fill: "backwards" },
     ),
   );
 
-  if (!from || !frame || !photoSrc || from.width === 0) {
-    d.animate(
+  if (!fromCard || !frame || !photoSrc) {
+    frame?.animate(
       [
-        { opacity: 0, transform: "translateY(24px) scale(.98)" },
+        { opacity: 0, transform: "scale(.92)" },
         { opacity: 1, transform: "none" },
       ],
-      { duration: 380, easing: EASE },
+      { duration: 560, easing: EASE },
     );
     return;
   }
 
   const to = frame.getBoundingClientRect();
-  d.animate([{ backgroundColor: "rgba(22,22,22,0)", borderColor: "rgba(46,48,52,0)" }, {}], { duration: 360, easing: "ease" });
   const fly = flyer(d, photoSrc, to);
   frame.style.visibility = "hidden";
-  const a = fly.animate([{ transform: toward(from, to) }, { transform: "none" }], { duration: 560, easing: EASE });
+  const a = fly.animate([{ transform: toward(from, to) }, { transform: "none" }], { duration: 720, easing: WIPE });
   const done = () => {
     frame.style.visibility = "";
     fly.remove();
@@ -91,7 +107,7 @@ export function animateOpen(d: HTMLDialogElement, from: DOMRect | null, photoSrc
 
 /**
  * Close the window smoothly, then call done(). `back` is where the watch's card is now,
- * so the photo can fly back into it.
+ * so the stage can shrink into it and the photo can fly home.
  */
 export function animateClose(d: HTMLDialogElement, back: DOMRect | null, photoSrc: string | undefined, done: () => void) {
   if (!d.open) return done();
@@ -99,44 +115,62 @@ export function animateClose(d: HTMLDialogElement, back: DOMRect | null, photoSr
     d.close();
     return done();
   }
+  const wipe = d.querySelector<HTMLElement>("[data-wipe]");
   const frame = d.querySelector<HTMLElement>("[data-gallery-frame]");
-  const details = Array.from(d.querySelectorAll<HTMLElement>("[data-rise]"));
   const running: Animation[] = [];
+  let finished = false;
   const finish = () => {
+    if (finished) return;
+    finished = true;
     d.close();
     running.forEach((x) => x.cancel());
     d.querySelectorAll("[data-fly-back]").forEach((n) => n.remove());
     if (frame) frame.style.visibility = "";
     done();
   };
+  const play = (el: Element, frames: Keyframe[], options: KeyframeAnimationOptions) => {
+    const a = el.animate(frames, { fill: "forwards", ...options });
+    running.push(a);
+    return a;
+  };
 
-  details.forEach((el) =>
-    running.push(el.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(8px)" }], { duration: 160, easing: "ease-in", fill: "forwards" })),
-  );
-  const bd = backdrop(d, 1, 0, 380, "ease-in-out");
-  if (bd) running.push(bd);
+  all(d, "[data-rise]").forEach((el) => play(el, [{ opacity: 1 }, { opacity: 0, transform: "translateY(10px)" }], { duration: 160 }));
+  all(d, "[data-stage-fade]").forEach((el) => play(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 180 }));
+  all(d, "[data-panel]").forEach((el) => play(el, [panelHome(), panelAway()], { duration: 320, easing: LEAVE }));
 
   const from = frame?.getBoundingClientRect() ?? null;
-  if (frame && from && photoSrc && onScreen(back)) {
+  if (wipe && frame && from && photoSrc && onScreen(back)) {
     const fly = flyer(d, photoSrc, back);
     fly.dataset.flyBack = "";
     frame.style.visibility = "hidden";
-    running.push(d.animate([{ backgroundColor: "rgba(22,22,22,1)" }, { backgroundColor: "rgba(22,22,22,0)", borderColor: "rgba(46,48,52,0)" }], { duration: 260, easing: "ease-in", fill: "forwards" }));
-    const a = fly.animate([{ transform: toward(from, back) }, { transform: "none" }], { duration: 440, easing: "cubic-bezier(.4,0,.2,1)", fill: "forwards" });
-    running.push(a);
+    play(fly, [{ transform: toward(from, back) }, { transform: "none", boxShadow: "0 0 0 0 rgba(0,0,0,0)" }], {
+      duration: 500,
+      delay: 60,
+      easing: WIPE,
+      fill: "both",
+    });
+    const a = play(
+      wipe,
+      [
+        { clipPath: FULL, opacity: 1 },
+        { clipPath: clipTo(back), opacity: 1, offset: 0.9 },
+        { clipPath: clipTo(back), opacity: 0 },
+      ],
+      { duration: 560, delay: 60, easing: WIPE },
+    );
     a.onfinish = finish;
     a.oncancel = finish;
     return;
   }
 
-  const a = d.animate(
+  const a = play(
+    d,
     [
       { opacity: 1, transform: "none" },
-      { opacity: 0, transform: "translateY(28px) scale(.97)" },
+      { opacity: 0, transform: "translateY(36px) scale(.97)" },
     ],
-    { duration: 300, easing: EASE_IN, fill: "forwards" },
+    { duration: 340, easing: LEAVE },
   );
-  running.push(a);
   a.onfinish = finish;
   a.oncancel = finish;
 }
