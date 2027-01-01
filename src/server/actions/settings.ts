@@ -39,7 +39,7 @@ const saveCode: Action = {
   async run(c, input) {
     const type = oneOf(input.type, "Customer type", TYPES);
     const code = normaliseCode(str(input.code, "Code", 1, 40));
-    if (!/^[A-Z0-9-]{4,16}$/.test(code)) throw new ApiError(400, "Use 4 to 16 letters, numbers or dashes.");
+    if (!/^[A-Z0-9-]{8,16}$/.test(code)) throw new ApiError(400, "Use 8 to 16 letters, numbers or dashes.");
     const logoutType = input.logoutType === undefined ? false : bool(input.logoutType, "Log out");
     const taken = await c.env.DB.prepare("SELECT type FROM access_codes WHERE code = ?1").bind(code).first<{ type: string }>();
     if (taken) throw new ApiError(409, "This code is already in use.");

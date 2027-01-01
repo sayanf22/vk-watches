@@ -2,6 +2,7 @@
  * Admin sign-in: POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me,
  * POST /api/auth/password (change your own password).
  */
+import { ADMIN_SESSION_MS, PASSWORD_MIN } from "../../lib/admin/model";
 import { audit } from "../audit";
 import type { Env } from "../cf";
 import { DUMMY_HASH, hashPassword, hmacSha256, sameBytes, verifyPassword } from "../crypto";
@@ -110,7 +111,7 @@ async function login(req: Request, env: Env): Promise<Response> {
   const tx = new Tx(env.DB).bump();
   if (res.rehash) tx.add(`UPDATE users SET pass_hash = ?1, ver = ${VER} WHERE id = ?2 AND pass_hash IS NULL`, res.rehash, u.id);
   tx.add(`UPDATE users SET last_login_at = ?1, ver = ${VER} WHERE id = ?2`, now, u.id);
-  const s = await createSession(tx, u.role, { userId: u.id, name: u.name, ip }, now);
+  const s = await createSession(tx, u.role, { userId: u.id, name: u.name, expiresAt: now + ADMIN_SESSION_MS, ip }, now);
   tx.add("DELETE FROM auth_failures WHERE key = ?1", kLogin);
   const byLine = `${u.name} (${u.role === "super" ? "Super Admin" : u.role === "staff" ? "Staff" : "Accounts"})`;
   tx.audit({ userId: u.id, byLine }, "login", u.id, res.rehash ? { first: true } : undefined, ip);
@@ -180,7 +181,7 @@ async function password(req: Request, env: Env): Promise<Response> {
   if (!a) throw new ApiError(401, "Please sign in.");
   const body = await readJson(req, 4096);
   const current = str(body.current, "Current password", 1, 200, false);
-  const next = str(body.next, "New password", 8, 200, false);
+  const next = str(body.next, "New password", PASSWORD_MIN, 200, false);
   const logoutOthers = body.logoutOthers === undefined ? false : bool(body.logoutOthers, "Log out my other devices");
   const ip = clientIp(req);
   const now = Date.now();

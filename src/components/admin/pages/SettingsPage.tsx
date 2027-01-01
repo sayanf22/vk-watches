@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useAction } from "@/lib/admin/api";
-import { useDB } from "@/lib/admin/db";
+import { PASSWORD_MIN, useDB } from "@/lib/admin/db";
 import { digits10, formatPhone } from "@/lib/settings";
 import { changePassword, useAdminSession } from "@/lib/admin/auth";
 import { Button, Card, CardHeader, Field, Input, PageHeader, Toggle, toast } from "../ui";
@@ -71,7 +71,7 @@ function PasswordForm() {
   const save = async () => {
     if (busy) return;
     if (!current) return setError("Enter your current password.");
-    if (next.length < 8) return setError("New password needs at least 8 characters.");
+    if (next.length < PASSWORD_MIN) return setError(`New password needs at least ${PASSWORD_MIN} characters.`);
     if (next !== again) return setError("The two new passwords don't match.");
     setBusy(true);
     setError(null);

@@ -1,8 +1,9 @@
 /**
  * Sessions. The cookie holds a random token; D1 stores only its SHA-256.
- * Admin sessions have no expiry (they end on logout, deactivation or Who's online).
+ * Admin sessions end 30 days after sign-in at the latest (or on logout, deactivation or Who's online).
  * Customer sessions end 2 hours after entry unless the Super Admin adds time.
  */
+import { ADMIN_SESSION_MS } from "../lib/admin/model";
 import type { Env } from "./cf";
 import { randomToken, sha256Hex } from "./crypto";
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, parseCookies } from "./http";
@@ -55,9 +56,9 @@ export async function createSession(tx: Tx, kind: SessionKind, f: NewSession, no
   const expiresAt = f.expiresAt ?? null;
   if (f.customerMobile) {
     tx.add(
-      `INSERT INTO sessions (id, token_hash, kind, user_id, customer_id, customer_type, name, mobile, started_at, expires_at, ip, ver)
-       SELECT ?1, ?2, ?3, NULL, c.id, ?4, c.name, c.mobile, ?5, ?6, ?7, ${VER} FROM customers c WHERE c.mobile = ?8`,
-      id, tokenHash, kind, f.customerType ?? null, now, expiresAt, f.ip ?? null, f.customerMobile,
+      `INSERT INTO sessions (id, token_hash, kind, user_id, customer_id, customer_type, name, typed_name, mobile, started_at, expires_at, ip, ver)
+       SELECT ?1, ?2, ?3, NULL, c.id, ?4, c.name, ?9, c.mobile, ?5, ?6, ?7, ${VER} FROM customers c WHERE c.mobile = ?8`,
+      id, tokenHash, kind, f.customerType ?? null, now, expiresAt, f.ip ?? null, f.customerMobile, f.name,
     );
   } else {
     tx.add(
@@ -75,15 +76,18 @@ async function tokenHashFrom(req: Request, cookie: string): Promise<string | nul
   return sha256Hex(token);
 }
 
-/** The live admin session for this request, or null. One indexed lookup. */
+/**
+ * The live admin session for this request, or null. One indexed lookup.
+ * A session started more than 30 days ago is refused even without an end time.
+ */
 export async function getAdmin(env: Env, req: Request, now = Date.now()): Promise<AdminCtx | null> {
   const hash = await tokenHashFrom(req, ADMIN_COOKIE);
   if (!hash) return null;
   const row = await env.DB.prepare(
     `SELECT s.id, s.kind, u.name, u.id AS user_id, u.login FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ?1 AND s.kind <> 'customer' AND s.ended_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > ?2) AND u.active = 1`,
+     WHERE s.token_hash = ?1 AND s.kind <> 'customer' AND s.ended_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > ?2) AND s.started_at > ?3 AND u.active = 1`,
   )
-    .bind(hash, now)
+    .bind(hash, now, now - ADMIN_SESSION_MS)
     .first<{ id: string; kind: AdminRole; name: string; user_id: string; login: string }>();
   if (!row) return null;
   return {
@@ -99,12 +103,15 @@ export async function getAdmin(env: Env, req: Request, now = Date.now()): Promis
 export const isLive = (s: { ended_at: number | null; expires_at: number | null }, now = Date.now()) =>
   s.ended_at === null && (s.expires_at === null || s.expires_at > now);
 
-/** The customer session row for this request's cookie (live or not), or null. */
+/**
+ * The customer session row for this request's cookie (live or not), or null.
+ * name = the name typed in this visit; the saved name stays on the customer record for the panel.
+ */
 export async function getCustomer(env: Env, req: Request): Promise<CustomerRow | null> {
   const hash = await tokenHashFrom(req, CUSTOMER_COOKIE);
   if (!hash) return null;
   return env.DB.prepare(
-    `SELECT id, name, customer_id, customer_type, started_at, expires_at, ended_at, end_reason FROM sessions
+    `SELECT id, COALESCE(typed_name, name) AS name, customer_id, customer_type, started_at, expires_at, ended_at, end_reason FROM sessions
      WHERE token_hash = ?1 AND kind = 'customer'`,
   )
     .bind(hash)

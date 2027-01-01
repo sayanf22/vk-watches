@@ -261,7 +261,11 @@ with sync_playwright() as p:
     r = api(cu, "POST", "/api/access/enter", {"code": code, "name": "Other Name", "mobile": "9876543210"})
     s2 = r.json or {}
     n = d1("SELECT COUNT(*) AS n, MAX(visits) AS v FROM customers WHERE mobile='9876543210'")[0]
-    ok(n["n"] == 1 and n["v"] == 2 and s2.get("name") == "Test Customer", "entering again with the same mobile reuses the customer")
+    ok(n["n"] == 1 and n["v"] == 2 and s2.get("name") == "Other Name", "entering again with the same mobile reuses the customer; the visitor sees the name typed now")
+    saved = d1(f"SELECT c.name AS cname, s.name AS sname, s.typed_name AS tname FROM customers c, sessions s "
+               f"WHERE c.mobile='9876543210' AND s.id='{s2.get('sessionId')}'")[0]
+    ok(saved == {"cname": "Test Customer", "sname": "Test Customer", "tname": "Other Name"},
+       f"the saved name stays on the customer and the session row; the typed name is kept apart {saved}")
     old = d1(f"SELECT end_reason FROM sessions WHERE id='{s.get('sessionId')}'")[0]
     ok(old["end_reason"] == "logout", "the earlier visit's session was ended")
 

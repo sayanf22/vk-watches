@@ -7,6 +7,7 @@ import { act, ApiError } from "@/lib/admin/api";
 import {
   EXTENSIONS,
   fmtAgo,
+  fmtDateTime,
   fmtLeft,
   fmtTime,
   isLive,
@@ -111,16 +112,19 @@ function Row({ s, now, isMe }: { s: Session; now: number; isMe: boolean }) {
         <span className="mt-0.5 block text-sm font-semibold text-slate">
           {s.mobile ? `${formatPhone(s.mobile)} · ` : ""}Signed in {fmtAgo(s.startedAt, now)}
         </span>
-        {s.expiresAt ? (
+        {s.kind === "customer" && s.expiresAt ? (
           <span className={`mt-1 inline-flex items-center gap-1.5 text-sm font-bold ${s.expiresAt - now < 10 * 60_000 ? "text-[#b3261e]" : "text-ink"}`}>
             <Clock className="size-4" aria-hidden /> {fmtLeft(s.expiresAt - now)} left · ends {fmtTime(s.expiresAt)}
           </span>
+        ) : s.expiresAt ? (
+          <span className="mt-1 block text-sm font-semibold text-slate">Signed in until {fmtDateTime(s.expiresAt)}</span>
         ) : (
           <span className="mt-1 block text-sm font-semibold text-slate">No expiry</span>
         )}
       </span>
       <span className="flex flex-wrap items-center gap-1.5">
-        {s.expiresAt !== null &&
+        {s.kind === "customer" &&
+          s.expiresAt !== null &&
           EXTENSIONS.map((x) => (
             <Button
               key={x.ms}

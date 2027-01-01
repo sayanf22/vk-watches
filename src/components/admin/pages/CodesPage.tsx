@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Copy, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { useAction } from "@/lib/admin/api";
-import { isLive, TYPE_LABEL, useDB } from "@/lib/admin/db";
+import { ACCESS_CODE_MIN, isLive, TYPE_LABEL, useDB } from "@/lib/admin/db";
 import { formatPrice } from "@/lib/catalogue";
 import type { CustomerType } from "@/lib/types";
 import { Badge, Button, Card, Field, Input, Modal, PageHeader, Toggle, toast } from "../ui";
@@ -86,7 +86,7 @@ function EditCode({ type, current, others, onClose }: { type: CustomerType; curr
   const [code, setCode] = useState(() => makeCode(type));
   const [logout, setLogout] = useState(false);
   const [run, busy] = useAction();
-  const err = code.length < 6 ? "Use at least 6 letters or numbers." : others.includes(code) || code === current ? "This code is already in use." : null;
+  const err = code.length < ACCESS_CODE_MIN ? `Use at least ${ACCESS_CODE_MIN} letters or numbers.` : others.includes(code) || code === current ? "This code is already in use." : null;
   const save = async () => {
     if (err || busy) return;
     const r = await run<{ count: number }>("codes.save", { type, code, logoutType: logout });

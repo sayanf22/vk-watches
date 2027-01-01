@@ -11,6 +11,19 @@ import type { CustomerType, ProductSpec, SiteSettings } from "../types";
 export type Role = "super" | "staff" | "accounts";
 export type SessionKind = "customer" | Role;
 
+/** New or changed passwords need at least this many characters (sign-in accepts any stored password). */
+export const PASSWORD_MIN = 12;
+/** New access codes need at least this many characters (existing shorter codes still work). */
+export const ACCESS_CODE_MIN = 8;
+/** Admin sessions end this long after sign-in (30 days, not renewed by use). */
+export const ADMIN_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+/** How long an email link works: Forgot password 60 minutes, sent by the Super Admin 72 hours. */
+export const LINK_MS = { reset: 60 * 60_000, admin: 72 * 60 * 60_000 } as const;
+
+/** True for a lower-case login that looks like an email address (so it can get email links). */
+export const isEmailLogin = (s: string): boolean =>
+  /^[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(s);
+
 export interface Warehouse { id: string; name: string; place: string }
 export interface Named { id: string; name: string }
 /** accountId = the Money Manager account that receives this kind of payment. */
@@ -73,7 +86,7 @@ export interface Session {
   customerId?: string;
   customerType?: CustomerType;
   startedAt: number;
-  /** null = no expiry (staff, accounts). */
+  /** Customers: 2 hours after entry (+ added time). Admin sessions: 30 days after sign-in. null = no end (older admin sessions). */
   expiresAt: number | null;
   endedAt?: number;
   endReason?: "logout" | "expired" | "admin";

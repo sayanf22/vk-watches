@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { KeyRound, LogOut, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useAction } from "@/lib/admin/api";
-import { fmtAgo, isLive, useDB, type TeamMember } from "@/lib/admin/db";
+import { fmtAgo, isLive, PASSWORD_MIN, useDB, type TeamMember } from "@/lib/admin/db";
 import { Badge, Button, Card, ConfirmButton, Empty, Field, Input, Modal, PageHeader, Segments, Toggle, toast } from "../ui";
 
 /** Same rule as the server (src/server/validate.ts login()). */
@@ -11,7 +11,7 @@ const LOGIN = /^[a-z0-9][a-z0-9._@+-]{2,63}$/;
 
 const makePassword = () => {
   const abc = "abcdefghjkmnpqrstuvwxyz23456789";
-  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => abc[b % abc.length]).join("");
+  return Array.from(crypto.getRandomValues(new Uint8Array(PASSWORD_MIN)), (b) => abc[b % abc.length]).join("");
 };
 
 export function TeamPage() {
@@ -25,7 +25,7 @@ export function TeamPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Team logins"
-        description="Logins for staff and accounts. Staff manage products and stock; accounts record sales and returns. They stay signed in until they log out, or you log them out in Who's online."
+        description="Logins for staff and accounts. Staff manage products and stock; accounts record sales and returns. They stay signed in for up to 30 days, until they log out, or until you log them out in Who's online."
         actions={
           <Button onClick={() => setEditing("new")}>
             <Plus className="size-4" aria-hidden /> Add login
@@ -105,7 +105,7 @@ function MemberForm({ member, onClose }: { member: TeamMember | null; onClose: (
       : taken
         ? "This login ID is taken."
         : null,
-    password: !member && password.length < 8 ? "At least 8 characters." : null,
+    password: !member && password.length < PASSWORD_MIN ? `At least ${PASSWORD_MIN} characters.` : null,
   };
   const ok = !errs.name && !errs.login && !errs.password;
 
@@ -191,7 +191,7 @@ function ResetPassword({ member, onClose }: { member: TeamMember; onClose: () =>
   const [password, setPassword] = useState(makePassword);
   const [logout, setLogout] = useState(true);
   const [run, busy] = useAction();
-  const err = password.length < 8 ? "At least 8 characters." : null;
+  const err = password.length < PASSWORD_MIN ? `At least ${PASSWORD_MIN} characters.` : null;
   return (
     <Modal
       open

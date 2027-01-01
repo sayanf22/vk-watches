@@ -68,7 +68,8 @@ async function enter(req: Request, env: Env): Promise<Response> {
   const name = str(body.name, "Your name", 2, 60);
   const mob = mobile(body.mobile);
 
-  // One mobile = one customer. A returning customer keeps their saved name.
+  // One mobile = one customer. A returning customer's saved name stays on the customer record
+  // (the panel shows it); the visitor sees the name typed now (sessions.typed_name).
   const tx = new Tx(env.DB).bump();
   tx.add(
     `INSERT INTO customers (id, name, mobile, type, kind, created_at, last_seen_at, visits, source, ver)
@@ -83,16 +84,14 @@ async function enter(req: Request, env: Env): Promise<Response> {
     now, mob,
   );
   const s = await createSession(tx, "customer", { customerMobile: mob, customerType: type, name, expiresAt: now + CUSTOMER_SESSION_MS, ip }, now);
-  const nameAt = tx.add("SELECT name, id FROM customers WHERE mobile = ?1", mob);
   tx.add("DELETE FROM auth_failures WHERE key = ?1", `code:${k}`);
   // Every entry writes several rows: 30 entries per IP in 15 minutes, then a 15-minute wait.
   tx.add(COUNT_SQL, ...countParams(`enter:${k}`, LOCKS.enter, now));
   tx.audit({ userId: null, byLine: name }, "access.enter", s.id, { type }, ip);
-  const results = await tx.run();
-  const c = results[nameAt].results[0] as { name: string; id: string };
+  await tx.run();
 
   return json(
-    { name: c.name, startedAt: s.startedAt, expiresAt: s.expiresAt, sessionId: s.id },
+    { name, startedAt: s.startedAt, expiresAt: s.expiresAt, sessionId: s.id },
     200,
     { "set-cookie": setCookie(CUSTOMER_COOKIE, s.token) },
   );

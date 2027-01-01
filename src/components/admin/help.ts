@@ -48,7 +48,7 @@ export const HELP: Record<string, PageHelpContent> = {
       "A box asks you to confirm and shows the old and the new end time. Tap Yes to save it, or Cancel. Their timer updates straight away.",
       "Tap Log out to end someone's session. Confirm, and they see a message saying VK Watches ended the session. They can come back by entering the code again.",
       "Log out all customers ends every customer session in one go, after you confirm.",
-      "Team tab: staff and accounts sign-ins. They stay signed in until they log out, but you can log them out here.",
+      "Team tab: staff and accounts sign-ins. They stay signed in for up to 30 days, but you can log them out here.",
     ],
     tips: ["Time shown in red means less than 10 minutes left.", "A customer session lasts 2 hours."],
   },
@@ -58,7 +58,7 @@ export const HELP: Record<string, PageHelpContent> = {
     steps: [
       "Tap the eye to show a code, or the copy button to copy it for WhatsApp.",
       "Share the Wholesaler code only with wholesalers, the Reseller code only with resellers, and the Normal user code with everyone else.",
-      "Tap Change code if a code was shared with the wrong person. We suggest a new code, or you can type your own (at least 6 letters or numbers).",
+      "Tap Change code if a code was shared with the wrong person. We suggest a new code, or you can type your own (at least 8 letters or numbers).",
       "The old code stops working at once. People already inside stay until their 2 hours end, unless you turn on the switch to log them out now.",
     ],
     tips: ["The example line shows what one watch costs for each type, so you can check prices are right."],
@@ -280,7 +280,7 @@ export const HELP: Record<string, PageHelpContent> = {
     steps: [
       "Open the menu and tap Change password. On a phone, tap the menu button at the top left or More at the bottom first.",
       "Type the password you use now.",
-      "Type the new password twice. Use at least 8 characters that are hard to guess.",
+      "Type the new password twice. Use at least 12 characters that are hard to guess.",
       "Leave Log out my other devices on, so any other phone or computer must sign in again.",
       "Tap Change password. Use the new password next time you sign in.",
     ],

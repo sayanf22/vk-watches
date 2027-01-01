@@ -315,7 +315,7 @@ const team = demo({
     <MiniShell
       active="Team logins"
       title="Team logins"
-      sub="Logins for staff and accounts. They stay signed in until they log out."
+      sub="Logins for staff and accounts. They stay signed in for up to 30 days."
       action={<MBtn id="add-login"><Plus className="size-2.5" /> Add login</MBtn>}
       toast={s.toast}
       overlay={
@@ -326,7 +326,7 @@ const team = demo({
             <div className="mt-2 flex flex-col gap-1.5">
               <MField id="f-name" label="Name" value={s.typed >= 1 ? "Sameer" : ""} placeholder="e.g. Ravi" focus={s.typed === 0} />
               <MField id="f-id" label="Email or login ID" value={s.typed >= 2 ? "sameer@gmail.com" : ""} placeholder="e.g. ravi@gmail.com" focus={s.typed === 1} />
-              <MField id="f-pw" label="Password" value="k7mp2wqa" hint="Share it with them in person or on WhatsApp." />
+              <MField id="f-pw" label="Password" value="k7mp2wqa9xrt" hint="Share it with them in person or on WhatsApp." />
             </div>
           </MModal>
         ) : null
@@ -1496,8 +1496,8 @@ const password = (role: Role) =>
             <MModal title="Change password">
               <div className="flex flex-col gap-1.5">
                 <MField id="cur" label="Current password" value={s.typed >= 1 ? "••••••••" : ""} focus={s.typed === 0} />
-                <MField id="new" label="New password" value={s.typed >= 2 ? "••••••••••" : ""} hint="At least 8 characters." />
-                <MField label="New password again" value={s.typed >= 2 ? "••••••••••" : ""} />
+                <MField id="new" label="New password" value={s.typed >= 2 ? "••••••••••••" : ""} hint="At least 12 characters." />
+                <MField label="New password again" value={s.typed >= 2 ? "••••••••••••" : ""} />
                 <MToggle id="others" on label="Log out my other devices" />
               </div>
               <div className="mt-2.5 flex justify-end gap-1.5">
@@ -1514,7 +1514,7 @@ const password = (role: Role) =>
     beats: [
       { say: "Change password is at the bottom of the menu. On a phone, tap the menu button (or More) first.", at: "menu-Change password", tap: true, then: (s) => ({ ...s, open: true }) },
       { say: "Type the password you use now.", at: "cur", then: (s) => ({ ...s, typed: 1 }) },
-      { say: "Type the new password twice. Use at least 8 characters that are hard to guess.", at: "new", then: (s) => ({ ...s, typed: 2 }) },
+      { say: "Type the new password twice. Use at least 12 characters that are hard to guess.", at: "new", then: (s) => ({ ...s, typed: 2 }) },
       { say: "Leave Log out my other devices on, so any other phone or computer must sign in again.", at: "others" },
       { say: "Tap Change password. Next time you sign in, use the new one.", at: "save", tap: true, then: (s) => ({ ...s, open: false, toast: "Password changed" }) },
       role === "super"

@@ -165,6 +165,8 @@ def people(p):
     ok(r.status == 409, f"team.create with a taken login -> 409 ({r.status})")
     r = act(sa, "team.create", {"name": "Short", "login": "e2e-short", "role": "staff", "password": "short"})
     ok(r.status == 400, f"team.create with a 5-character password -> 400 ({r.status})")
+    r = act(sa, "team.create", {"name": "Short", "login": "e2e-short", "role": "staff", "password": "Elevenchars"})
+    ok(r.status == 400, f"team.create with an 11-character password -> 400 ({r.status})")
     s3 = sync(sa, s1.json["seq"], s1.json.get("cursors"))
     team = {x["login"]: x for x in s3.json.get("rows", {}).get("team", [])}
     ok(STAFF_LOGIN in team and ACC_LOGIN in team, "incremental sync brings the new logins")
@@ -382,6 +384,7 @@ def people(p):
     ok(api(request_context(p), "POST", "/api/access/check", {"code": new_code}).json == {"ok": True}, "the new code works")
     ok(act(sa, "codes.save", {"type": "wholesale", "code": new_code}).status == 409, "a code used by another type -> 409")
     ok(act(sa, "codes.save", {"type": "wholesale", "code": "AB"}).status == 400, "a too-short code -> 400")
+    ok(act(sa, "codes.save", {"type": "wholesale", "code": "ABC-123"}).status == 400, "a 7-character code -> 400")
     d1("DELETE FROM auth_failures")
 
     # ---------- warehouses ----------

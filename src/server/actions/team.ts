@@ -1,4 +1,5 @@
 /** Super Admin: Staff and Accounts logins. Passwords are hashed here and never sent back. */
+import { PASSWORD_MIN } from "../../lib/admin/model";
 import { hashPassword } from "../crypto";
 import { ApiError } from "../http";
 import { pepperOf } from "../routes/auth";
@@ -26,7 +27,7 @@ async function loginFree(c: ActionCtx, loginId: string, exceptId: string | null)
   if (row && row.id !== exceptId) throw new ApiError(409, "This login ID is taken.");
 }
 
-const password = (v: unknown) => str(v, "Password", 8, 200, false);
+const password = (v: unknown) => str(v, "Password", PASSWORD_MIN, 200, false);
 
 const create: Action = {
   roles: SUPER,

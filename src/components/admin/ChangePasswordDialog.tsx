@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { changePassword } from "@/lib/admin/auth";
+import { PASSWORD_MIN } from "@/lib/admin/model";
 import { Button, Field, Input, Modal, Toggle, toast } from "./ui";
 
 /** Change your own password (every role). Opened from the panel menu. */
@@ -25,7 +26,7 @@ function PasswordFields({ onDone, onCancel }: { onDone: () => void; onCancel: ()
     e.preventDefault();
     if (busy) return;
     if (!current) return setError("Enter your current password.");
-    if (next.length < 8) return setError("New password needs at least 8 characters.");
+    if (next.length < PASSWORD_MIN) return setError(`New password needs at least ${PASSWORD_MIN} characters.`);
     if (next !== again) return setError("The two new passwords don't match.");
     setBusy(true);
     setError(null);
@@ -41,7 +42,7 @@ function PasswordFields({ onDone, onCancel }: { onDone: () => void; onCancel: ()
       <Field label="Current password">
         <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" autoFocus />
       </Field>
-      <Field label="New password" hint="At least 8 characters.">
+      <Field label="New password" hint={`At least ${PASSWORD_MIN} characters.`}>
         <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
       </Field>
       <Field label="New password again">

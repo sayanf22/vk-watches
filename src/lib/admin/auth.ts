@@ -4,7 +4,8 @@
  * - POST /api/auth/login checks the password on the server (PBKDF2 hash, rate limit,
  *   lockout after 5 wrong tries) and sets an httpOnly __Host-vk_a cookie.
  * - GET /api/auth/me tells this browser who is signed in (loaded once per page load).
- * - Signed in until logout, or until the Super Admin logs the person out or turns the login off.
+ * - Signed in for up to 30 days: until logout, until the Super Admin logs the person out or
+ *   turns the login off, or 30 days after sign-in, whichever comes first.
  */
 import { useSyncExternalStore } from "react";
 import type { Role } from "./model";
