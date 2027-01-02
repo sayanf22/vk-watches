@@ -54,9 +54,9 @@ const SLIDES: Slide[] = [
   },
   {
     img: "/hero/hero-3",
-    alt: "A black chronograph held in an open hand",
-    pos: "60% 45%",
-    filter: "brightness(1.35) contrast(1.12)",
+    alt: "A silver skeleton watch with a black strap",
+    pos: "50% 47%",
+    filter: "brightness(1.04) contrast(1.1)",
     label: "Premium",
     eyebrow: "Premium Range",
     title: ["Premium", "range"],
@@ -254,13 +254,16 @@ export function HeroSlider({ onAction, premiumAvailable }: { onAction: (a: HeroA
                 className="hero-peek group/nav absolute right-0 top-0 z-[3] h-[var(--media-h)] w-[var(--peek)] overflow-hidden text-left lg:h-full"
               >
                 <span aria-hidden className="peek-bg absolute inset-0" />
-                <span
+                {/* The next watch, cut out of its photo, floating half into view. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`${next.img}-cut.webp`}
+                  alt=""
                   aria-hidden
-                  className="peek-dial absolute left-[4%] top-1/2 block aspect-square w-[220%] -translate-y-1/2 overflow-hidden rounded-full shadow-[0_40px_80px_-20px_rgba(0,0,0,0.85)] ring-1 ring-white/25 lg:left-[18%] lg:w-[116%]"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`${next.img}-dial.webp`} alt="" className="size-full object-cover" style={{ filter: next.filter }} draggable={false} loading="lazy" />
-                </span>
+                  className="peek-watch absolute left-[8%] top-1/2 h-[68%] w-[230%] max-w-none -translate-y-1/2 object-contain object-left lg:left-[15%] lg:w-[128%]"
+                  draggable={false}
+                  loading="lazy"
+                />
                 <span aria-hidden className="absolute left-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center text-white sm:left-3 lg:left-5 lg:size-10">
                   <ChevronLeft className="nudge nudge-left size-5 lg:size-6" />
                 </span>
