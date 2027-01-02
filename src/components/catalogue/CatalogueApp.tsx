@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, CircleHelp, LayoutGrid, ListChecks, LogOut, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, LayoutGrid, ListChecks, LogOut, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   customerEndReason,
   customerSessionId,
@@ -57,15 +57,11 @@ export function CatalogueApp() {
     () => localStorage.getItem(HELP_SEEN) === "1",
     () => true,
   );
-  const [helpManual, setHelpManual] = useState(false);
   // First visit shows the guide once (not on top of a shared watch link).
-  const helpOpen = helpManual || (!!session && !helpSeen && !openCode);
-  const setHelpOpen = (v: boolean) => {
-    if (!v) {
-      localStorage.setItem(HELP_SEEN, "1");
-      window.dispatchEvent(new Event(HELP_EVT));
-    }
-    setHelpManual(v);
+  const helpOpen = !!session && !helpSeen && !openCode;
+  const closeHelp = () => {
+    localStorage.setItem(HELP_SEEN, "1");
+    window.dispatchEvent(new Event(HELP_EVT));
   };
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   // The floating list bar stays out of the way while the hero is on screen.
@@ -219,9 +215,6 @@ export function CatalogueApp() {
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2.5">
             {session && <SessionTimer expiresAt={expiresAt ?? session.expiresAt} onExpire={expire} />}
-            <button type="button" onClick={() => setHelpOpen(true)} aria-label="How it works" className="btn btn-ghost size-9 sm:size-11">
-              <CircleHelp className="size-5" aria-hidden />
-            </button>
             <button type="button" onClick={() => setListOpen(true)} className="btn btn-light h-9 gap-1.5 px-3 text-sm sm:h-11 sm:gap-2 sm:px-4">
               <ListChecks className="size-4" aria-hidden />
               <span className="hidden sm:inline">My list</span>
@@ -453,7 +446,7 @@ export function CatalogueApp() {
         }}
       />
 
-      <HowItWorksDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <HowItWorksDialog open={helpOpen} onClose={closeHelp} />
 
       {/* Phone and tablet: sort + stock sheet */}
       <dialog

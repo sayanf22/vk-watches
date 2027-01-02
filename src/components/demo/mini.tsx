@@ -387,9 +387,6 @@ export function MiniCatalogue({
           <span data-demo="timer" className="inline-flex items-center gap-1 rounded-full bg-ink-3 px-2 py-1 text-[7.5px] font-bold text-mist">
             <Clock className="size-2.5" /> {timer}
           </span>
-          <span data-demo="help-btn" className="inline-flex items-center rounded-full px-1 py-1 text-mist">
-            <CircleHelp className="size-3" />
-          </span>
           <span data-demo="list-btn" className="inline-flex items-center gap-1 rounded-full bg-paper px-2 py-1 text-[7.5px] font-bold text-ink">
             <ListChecks className="size-2.5" /> My list
             <span className={`rounded-full px-1 text-[6.5px] font-extrabold ${listCount ? "bg-sky" : "bg-ink/10"}`}>{listCount}</span>

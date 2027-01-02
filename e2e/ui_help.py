@@ -12,7 +12,7 @@ For the Super Admin, a staff login and an accounts login (made through the API):
   - checks no page text contains demo leftovers (demo1234, VKW-, Reset demo).
 Signed out, at 1440, 390 and 360 px: /vk-admin -> Forgot password? -> How it works shows the
 Forgot password video (stepped through) and its steps, with no sideways scroll.
-As a customer: enters with a code, opens "How it works" in the catalogue and steps through it.
+As a customer: enters with a code, sees the guide open on the first visit and steps through it.
 Records console errors, page errors and failed tutorial images; all must be zero.
 Also checks that no text file under src/ and no replay step has double-encoded UTF-8 (mojibake).
 
@@ -338,7 +338,6 @@ def customer(p):
     code = d1("SELECT code FROM access_codes WHERE type = 'regular'")[0]["code"]
     br = browser(p)
     ctx = context(br, viewport={"width": 1440, "height": 900})
-    ctx.add_init_script("localStorage.setItem('vk.catalogue.help.seen', '1')")
     page = ctx.new_page()
     w = Watch(page, "customer")
     page.goto(BASE + "/", wait_until="load")
@@ -350,9 +349,9 @@ def customer(p):
     page.fill("#mobile", MOBILE)
     page.click("button[type=submit]")
     page.wait_for_url("**/catalogue**", timeout=20000)
-    page.get_by_role("button", name="How it works").first.click()
     dlg = page.locator("dialog[aria-label='How it works']")
     dlg.locator("h2").first.wait_for(timeout=10000)
+    ok(page.locator("header button[aria-label='How it works']").count() == 0, "the catalogue header has no help button")
     roots = players(dlg)
     if ok(len(roots) == 1, "customer: How it works has a video"):
         got, n = step_through(roots[0])
