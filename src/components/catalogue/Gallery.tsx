@@ -74,7 +74,7 @@ export function Gallery({ photos, dim }: { photos: Photo[]; dim: boolean }) {
           <>
             <ArrowButton side="left" onClick={() => go(index - 1, -1)} />
             <ArrowButton side="right" onClick={() => go(index + 1, 1)} />
-            <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-ink/70 px-3 py-1 text-xs font-bold text-white backdrop-blur-sm">
+            <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-ink/75 px-3 py-1 text-xs font-bold text-white lg:backdrop-blur-sm">
               {index + 1} / {photos.length}
             </span>
           </>
@@ -111,7 +111,7 @@ function ArrowButton({ side, onClick }: { side: "left" | "right"; onClick: () =>
       type="button"
       onClick={onClick}
       aria-label={side === "left" ? "Previous photo" : "Next photo"}
-      className={`group/arrow absolute top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-ink/60 text-white ring-1 ring-white/20 backdrop-blur-md transition-[background-color,scale] duration-300 hover:bg-royal active:scale-90 ${
+      className={`group/arrow absolute top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-ink/65 text-white ring-1 ring-white/20 lg:backdrop-blur-md transition-[background-color,scale] duration-300 hover:bg-royal active:scale-90 ${
         side === "left" ? "left-3" : "right-3"
       }`}
     >

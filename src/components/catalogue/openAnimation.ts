@@ -1,18 +1,24 @@
 /**
  * Product window motion (Web Animations API).
  *
- * Open: the blue stage grows out of the tapped card, the card's photo flies to the big photo
- * spot, then the details panel slides in (from the right on large screens, from below on
- * phones) and its lines rise one after another.
- * Close: the reverse. The panel slides away, the stage shrinks back into the card and the
- * photo flies home. The dialog is closed only once it is invisible, so it never flashes.
+ * Large screens. Open: the blue stage grows out of the tapped card, the card's photo flies to
+ * the big photo spot, then the details panel slides in from the right and its lines rise one
+ * after another. Close: the reverse, with the stage shrinking back into the card.
  * The flying copy is position:fixed inside the dialog, so nothing cuts it off mid-flight.
+ *
+ * Phones and small tablets: the whole window slides up and down as one layer over a dimmed
+ * page. Only transform and opacity change, so nothing is repainted and it stays smooth.
+ *
+ * The dialog is closed only once it is out of sight, so it never flashes.
  */
 const EASE = "cubic-bezier(.2,.8,.2,1)";
 const GLIDE = "cubic-bezier(.22,.9,.24,1)";
 const WIPE = "cubic-bezier(.76,0,.2,1)";
 const LEAVE = "cubic-bezier(.55,0,.75,.2)";
 const FULL = "inset(0px 0px 0px 0px round 0px)";
+const SHEET = "cubic-bezier(.32,.72,0,1)";
+const DOWN = "translate3d(0,100%,0)";
+const UP = "translate3d(0,0,0)";
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const wide = () => window.matchMedia("(min-width: 1024px)").matches;
@@ -21,9 +27,8 @@ const wide = () => window.matchMedia("(min-width: 1024px)").matches;
 const clipTo = (r: DOMRect) =>
   `inset(${Math.max(0, r.top)}px ${Math.max(0, window.innerWidth - r.right)}px ${Math.max(0, window.innerHeight - r.bottom)}px ${Math.max(0, r.left)}px round 22px)`;
 
-const panelAway = () =>
-  wide() ? { transform: "translateX(104%)" } : { transform: "translateY(72px)", opacity: 0 };
-const panelHome = () => (wide() ? { transform: "none" } : { transform: "none", opacity: 1 });
+const PANEL_AWAY = { transform: "translateX(104%)" };
+const PANEL_HOME = { transform: "none" };
 
 function flyer(d: HTMLDialogElement, src: string, at: DOMRect) {
   const img = document.createElement("img");
@@ -59,6 +64,11 @@ const all = (d: HTMLDialogElement, selector: string) => Array.from(d.querySelect
 
 export function animateOpen(d: HTMLDialogElement, from: DOMRect | null, photoSrc: string | undefined) {
   if (reduced()) return;
+  if (!wide()) {
+    d.querySelector("[data-sheet]")?.animate([{ transform: DOWN }, { transform: UP }], { duration: 460, easing: SHEET });
+    d.querySelector("[data-scrim]")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
+    return;
+  }
   const wipe = d.querySelector<HTMLElement>("[data-wipe]");
   const frame = d.querySelector<HTMLElement>("[data-gallery-frame]");
   const fromCard = !!from && from.width > 0;
@@ -67,7 +77,7 @@ export function animateOpen(d: HTMLDialogElement, from: DOMRect | null, photoSrc
   else wipe?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320 });
 
   all(d, "[data-panel]").forEach((el) =>
-    el.animate([panelAway(), panelHome()], { duration: 700, delay: fromCard ? 300 : 80, easing: GLIDE, fill: "backwards" }),
+    el.animate([PANEL_AWAY, PANEL_HOME], { duration: 700, delay: fromCard ? 300 : 80, easing: GLIDE, fill: "backwards" }),
   );
   all(d, "[data-stage-fade]").forEach((el) =>
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360, delay: fromCard ? 440 : 120, fill: "backwards" }),
@@ -134,9 +144,19 @@ export function animateClose(d: HTMLDialogElement, back: DOMRect | null, photoSr
     return a;
   };
 
+  const sheet = d.querySelector<HTMLElement>("[data-sheet]");
+  if (!wide() && sheet) {
+    const scrim = d.querySelector<HTMLElement>("[data-scrim]");
+    if (scrim) play(scrim, [{ opacity: 1 }, { opacity: 0 }], { duration: 340 });
+    const a = play(sheet, [{ transform: UP }, { transform: DOWN }], { duration: 360, easing: SHEET });
+    a.onfinish = finish;
+    a.oncancel = finish;
+    return;
+  }
+
   all(d, "[data-rise]").forEach((el) => play(el, [{ opacity: 1 }, { opacity: 0, transform: "translateY(10px)" }], { duration: 160 }));
   all(d, "[data-stage-fade]").forEach((el) => play(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 180 }));
-  all(d, "[data-panel]").forEach((el) => play(el, [panelHome(), panelAway()], { duration: 320, easing: LEAVE }));
+  all(d, "[data-panel]").forEach((el) => play(el, [PANEL_HOME, PANEL_AWAY], { duration: 320, easing: LEAVE }));
 
   const from = frame?.getBoundingClientRect() ?? null;
   if (wipe && frame && from && photoSrc && onScreen(back)) {

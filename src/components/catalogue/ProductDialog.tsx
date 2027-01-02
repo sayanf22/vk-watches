@@ -122,7 +122,10 @@ export function ProductDialog({
       className="product-dialog vk-customer m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-paper backdrop:bg-transparent"
     >
       {p && (
-        <div className="relative h-full overflow-hidden">
+        <>
+          {/* Phones: dims the page behind while the window slides. */}
+          <div data-scrim aria-hidden className="absolute inset-0 bg-black/70 lg:hidden" />
+          <div data-sheet className="relative h-full overflow-hidden">
           <div data-wipe aria-hidden className="stage-bg absolute inset-0" />
           <div className="relative flex h-full flex-col lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(25rem,1fr)] lg:grid-rows-[minmax(0,1fr)_auto]">
             {/* Top bar over the stage */}
@@ -137,7 +140,7 @@ export function ProductDialog({
                 type="button"
                 onClick={requestClose}
                 aria-label="Close"
-                className="group btn pointer-events-auto h-11 bg-ink/55 px-4 text-sm text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.18)] backdrop-blur-md hover:bg-ink/80"
+                className="group btn pointer-events-auto h-11 bg-ink/70 px-4 text-sm text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.18)] hover:bg-ink/80 lg:bg-ink/55 lg:backdrop-blur-md"
               >
                 <ArrowLeft className="size-4 transition-transform duration-300 group-hover:-translate-x-1" aria-hidden />
                 Close
@@ -269,7 +272,8 @@ export function ProductDialog({
               </p>
             </div>
           </div>
-        </div>
+          </div>
+        </>
       )}
     </dialog>
   );
